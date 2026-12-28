@@ -1,0 +1,96 @@
+# STM32H563 펌웨어 템플릿
+
+MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로젝트는 여기서 시작해 앱에 기능을 얹는다.
+
+- 서명이 맞는 앱만 실행한다(ECDSA P-256).
+- USB 시리얼로 새 앱을 받아 교체한다. Windows 에 드라이버가 필요 없다.
+- 새 앱이 60초 안에 PC 와 통신해 확정되지 않으면 이전 앱으로 돌아간다. 앱이 멈춰도 마찬가지다.
+- 보드 없이 PC 에서 업데이트·되돌리기·전원 차단을 시험한다.
+
+## 플래시 배치
+
+| 주소 | 크기 | 내용 |
+|---|---|---|
+| `0x08000000` | 64 KB | 부트로더(MCUboot, swap using offset) |
+| `0x08010000` | 960 KB | 슬롯 0: 실행하는 앱. 앞 1 KB 는 헤더이고 앱은 `0x08010400` 에서 시작한다 |
+| `0x08100000` | 968 KB | 슬롯 1: 새 앱을 받는 자리 |
+
+앱은 헤더와 서명을 합쳐 952 KB 까지 들어간다. 옵션 바이트(TrustZone, 쓰기 보호, PRODUCT_STATE)는 쓰지 않는다.
+
+## 폴더
+
+```
+firmware\build.py     부트로더·앱 빌드, 서명, 검사, PC 시험
+firmware\update.py    USB 로 앱 보내기
+firmware\boot\        부트로더: main, 플래시 연결 코드, MCUboot 설정, 공개 키
+firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\
+firmware\test\        업데이트 PC 시험
+firmware\mcuboot\     MCUboot v2.4.0 원본 중 쓰는 폴더만
+firmware\tinyusb\     TinyUSB 0.21.0 원본 중 쓰는 폴더만
+keys\dev.pem          서명용 개인 키. git 에 올리지 않는다
+```
+
+## 준비물
+
+- Windows, STM32CubeIDE 2.1.0(`C:\ST\STM32CubeIDE_2.1.0`). CMake, Ninja, ARM GCC 를 여기 든 것으로 쓴다. 다른 버전이면 `build.py` 의 `IDE` 를 고친다.
+- PC 시험용 `gcc`(MinGW)가 PATH 에 있어야 한다.
+- 핀이나 클럭을 바꿀 때만 STM32CubeMX 6.19.0 과 STM32H5 패키지 1.6.0.
+- Python. `build.py` 는 imgtool 을, `update.py` 는 pyserial 을 쓴다. 둘 다 아래처럼 `.venv` 에 설치한다.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+## 서명 키 만들기
+
+저장소에는 개인 키가 없다. 새로 받았으면 키를 만들고, 부트로더에 넣을 공개 키도 바꾼다.
+
+```powershell
+mkdir keys
+.venv\Scripts\imgtool keygen -k keys\dev.pem -t ecdsa-p256
+.venv\Scripts\imgtool getpub -k keys\dev.pem -e lang-c -o firmware\boot\pubkey.c
+```
+
+키를 잃어버리거나 바꾸면 부트로더도 ST-Link 로 다시 구워야 한다. 보드의 부트로더는 자기 공개 키와 짝이 맞는 앱만 실행한다.
+
+## 빌드
+
+```powershell
+.venv\Scripts\python -I firmware\build.py 0.1.0
+```
+
+끝에 `통과` 가 나오면 `firmware\out\` 에 `boot.bin` 과 `app_signed.bin` 이 있다. 숫자는 앱의 버전이다.
+
+## 처음 굽기 (ST-Link)
+
+`STM32_Programmer_CLI` 는 CubeIDE 의 `plugins\*cubeprogrammer*\tools\bin` 에 있다. 굽기 전에 ST-Link 일련번호와 디바이스 ID `0x484` 를 확인한다. 다른 보드가 함께 꽂혀 있을 수 있다. 옵션 바이트는 바꾸지 않는다.
+
+```powershell
+STM32_Programmer_CLI -c port=SWD mode=HOTPLUG sn=<ST-Link 일련번호>
+STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -e [127 248]
+STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.bin 0x08000000 -v -w firmware\out\app_signed.bin 0x08010000 -v -rst
+```
+
+둘째 줄은 슬롯 0 끝의 교체 기록과 슬롯 1 을 지운다. 예전 기록이 남아 있으면 MCUboot 가 뜻밖에 앱을 교체하거나 되돌릴 수 있다.
+
+## USB 로 업데이트
+
+```powershell
+.venv\Scripts\python firmware\update.py                               # 지금 앱의 버전
+.venv\Scripts\python firmware\update.py firmware\out\app_signed.bin   # 보내고, 새 앱이 뜨면 확정
+```
+
+`--no-confirm` 을 붙이면 확정하지 않아 60초 뒤 이전 앱으로 돌아간다. 되돌리기를 시험할 때 쓴다.
+
+## 내 기능 넣기
+
+- 반복해서 할 일은 `firmware\app\User\usb.c` 의 `app_main()` 에 넣고, `update_poll()` 을 계속 부른다. 새 앱을 확정한 바로 그 부팅에서는 60초 안에 다시 불러야 한다.
+- PC 와 주고받을 명령은 `firmware\app\User\update.c` 의 `update_poll()` 에 더한다. `I`, `U`, `C` 는 업데이트가 쓴다.
+- 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
+- 제품으로 쓸 때는 `usb.c` 의 USB 번호 `CAFE:4001` 을 자기 번호로 바꾼다. 시험용 번호다. `update.py` 의 번호도 함께 바꾼다.
+
+## 알아 둘 한계
+
+- 버전 응답과 확정은 되는데 이미지를 받는 부분만 고장 난 앱은 확정된다. 이때는 ST-Link 가 필요하다.
+- 칩의 읽기·쓰기 보호는 켜지 않았다. ST-Link 를 꽂을 수 있으면 부트로더도 바꿀 수 있다.

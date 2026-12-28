@@ -1,0 +1,135 @@
+"""부트로더와 앱을 빌드하고, 앱에 서명하고, 주소·서명·업데이트를 PC 에서 검사한다. 보드에는 아무것도 쓰지 않는다.
+
+    .venv\\Scripts\\python -I firmware\\build.py [버전, 기본 0.1.0]
+
+결과: firmware\\out\\boot.bin        -> 0x08000000
+      firmware\\out\\app_signed.bin  -> 0x08010000 (슬롯 0), 또는 update.py 로 USB 전송
+"""
+import glob, os, re, struct, subprocess, sys
+from pathlib import Path
+
+FW = Path(__file__).resolve().parent
+OUT = FW / "out"
+KEY = FW.parent / "keys" / "dev.pem"
+IMGTOOL = str(Path(sys.executable).with_name("imgtool.exe"))
+FLASH, HEADER, SECTOR = 0x08000000, 0x400, 0x2000
+
+# CMake, Ninja, GCC 는 CubeIDE 에 든 것을 쓴다
+IDE = r"C:\ST\STM32CubeIDE_2.1.0\STM32CubeIDE\plugins\*externaltools."
+tools = [glob.glob(IDE + n + r"*win32*\tools\bin")[-1] for n in ("cmake", "ninja", "gnu-tools-for-stm32")]
+os.environ["PATH"] = os.pathsep.join(tools + [os.environ["PATH"]])
+
+
+def run(*cmd):
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode:
+        sys.exit(f"실패: {' '.join(map(str, cmd))}\n{r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def number(path, pattern):
+    m = re.search(pattern, (FW / path).read_text(encoding="utf-8"))
+    assert m, f"{path}: {pattern} 을 찾지 못함"
+    return int(m[1], 0) * (1024 if m[0].endswith("K") else 1)
+
+
+def check_layout():
+    """주소가 적힌 네 파일이 서로 맞는지 본다."""
+    slot = {n: number("boot/include/sysflash/sysflash.h", rf"#define {n}\s+(0x\w+?)u") for n in
+            ("SLOT0_OFFSET", "SLOT0_SIZE", "SLOT1_OFFSET", "SLOT1_SIZE")}
+    s0, app = slot["SLOT0_OFFSET"], FLASH + slot["SLOT0_OFFSET"] + HEADER
+    ld = r"FLASH\s+\(rx\)\s*: ORIGIN = (0x\w+)", r"FLASH\s+\(rx\)\s*: ORIGIN = 0x\w+,\s*LENGTH = (\d+)K"
+    assert number("boot/boot.ld", ld[0]) == FLASH and number("boot/boot.ld", ld[1]) == s0
+    assert number("app/STM32H563xx_FLASH.ld", ld[0]) == app
+    assert HEADER + number("app/STM32H563xx_FLASH.ld", ld[1]) <= slot["SLOT0_SIZE"] - SECTOR  # 마지막 섹터는 교체 상태
+    assert number("app/CMakeLists.txt", r"VECT_TAB_OFFSET=(0x\w+)") == s0 + HEADER
+    assert slot["SLOT1_SIZE"] == slot["SLOT0_SIZE"] + SECTOR  # swap using offset
+    assert s0 + slot["SLOT0_SIZE"] <= slot["SLOT1_OFFSET"] == 0x100000  # 슬롯 하나가 뱅크 하나 안에
+    return slot, app
+
+
+def check_vectors(name, data, base):
+    sp, pc = struct.unpack_from("<2I", data)
+    assert 0x20000000 < sp <= 0x200A0000 and sp % 8 == 0, f"{name}: SP {sp:#x}"
+    assert base < pc < base + len(data) and pc & 1, f"{name}: 리셋 벡터 {pc:#x}"
+
+
+def verify(path):
+    return subprocess.run([IMGTOOL, "verify", "-k", str(KEY), str(path)], capture_output=True).returncode == 0
+
+
+def sign(src, dst, version, slot_size):
+    # -S 는 크기 상한이다. 교체 상태(--pad)는 붙이지 않고 앱이 쓰게 한다
+    run(IMGTOOL, "sign", "-k", KEY, "--header-size", hex(HEADER), "--pad-header", "--align", "16", "--max-align", "16",
+        "-S", hex(slot_size), "-M", "128", "-v", version, src, dst)
+
+
+def tamper(src, dst):
+    data = bytearray(src.read_bytes())
+    data[HEADER + 100] ^= 1
+    dst.write_bytes(data)
+
+
+def test_update(slot):
+    """앱의 받는 코드와 MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
+    t = OUT / "test"
+    t.mkdir(exist_ok=True)
+    (t / "v2.bin").write_bytes((OUT / "app.bin").read_bytes() + os.urandom(10000))  # 차지하는 섹터 수를 다르게
+    (t / "big.bin").write_bytes(os.urandom(slot["SLOT0_SIZE"] - SECTOR - HEADER - 160))  # 160: 서명과 해시 자리
+    for name, src, version in ("v1", OUT / "app.bin", "0.1.0"), ("v2", t / "v2.bin", "0.2.0"), ("max", t / "big.bin", "0.3.0"):
+        sign(src, t / f"{name}.signed", version, slot["SLOT0_SIZE"])
+    tamper(t / "v1.signed", t / "tampered.signed")
+    boot, ext = FW / "mcuboot/boot/bootutil", FW / "mcuboot/ext"
+    # MCUboot 원본 목록은 부트로더의 CMakeLists.txt 에서 가져온다
+    names = re.findall(r"\$\{(BL|EXT)\}/(\S+\.c)", (FW / "boot/CMakeLists.txt").read_text(encoding="utf-8"))
+    src = [{"BL": boot, "EXT": ext}[a] / b for a, b in names]
+    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "boot/pubkey.c", *src,
+        *(f"-I{d}" for d in (FW / "boot/include", boot / "include", boot / "src", ext / "tinycrypt/lib/include", ext / "mbedtls-asn1/include")))
+    test = [str(t / "test_update.exe"), *(str(t / f"{n}.signed") for n in ("v1", "v2", "tampered", "max"))]
+    print(run(*test).strip())
+    # 전원 차단 시험은 나눠서 동시에 돌린다
+    n = min(8, max(1, (os.cpu_count() or 2) // 2))
+    jobs = [subprocess.Popen([*test, str(i), str(n)], stdout=subprocess.PIPE, text=True, encoding="utf-8") for i in range(n)]
+    out = [(j.communicate()[0], j.returncode) for j in jobs]
+    if any(code for _, code in out):
+        sys.exit("전원 차단 시험 실패\n" + "\n".join(o for o, code in out if code))
+    print(f"전원 차단 시험 통과: 플래시 작업 {out[0][0]}곳에서 각각 끊어 봄")
+
+
+def main():
+    version = sys.argv[1] if len(sys.argv) > 1 else "0.1.0"
+    slot, app_addr = check_layout()
+    OUT.mkdir(exist_ok=True)
+    if not KEY.exists():
+        sys.exit(f"서명 키가 없습니다: {KEY}\nREADME 의 '서명 키 만들기' 를 먼저 하세요.")
+    assert run(IMGTOOL, "getpub", "-k", KEY, "-e", "lang-c").split() == \
+        (FW / "boot/pubkey.c").read_text().split(), "부트로더의 공개 키가 서명 키와 다르다"
+
+    run("cmake", "-S", FW / "boot", "-B", FW / "boot/build", "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=Generic",
+        "-DCMAKE_C_COMPILER=arm-none-eabi-gcc", "-DCMAKE_ASM_COMPILER=arm-none-eabi-gcc",
+        "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY")
+    run("cmake", "-S", FW / "app", "-B", FW / "app/build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+        f"-DCMAKE_TOOLCHAIN_FILE={(FW / 'app/cmake/gcc-arm-none-eabi.cmake').as_posix()}")
+    for name, elf in ("boot", FW / "boot/build/boot.elf"), ("app", FW / "app/build/app.elf"):
+        run("cmake", "--build", FW / name / "build")
+        run("arm-none-eabi-objcopy", "-O", "binary", elf, OUT / f"{name}.bin")
+        print(run("arm-none-eabi-size", elf).splitlines()[1])
+
+    signed = OUT / "app_signed.bin"
+    sign(OUT / "app.bin", signed, version, slot["SLOT0_SIZE"])
+
+    boot, data = (OUT / "boot.bin").read_bytes(), signed.read_bytes()
+    assert len(boot) <= slot["SLOT0_OFFSET"]
+    check_vectors("boot", boot, FLASH)
+    check_vectors("app", data[HEADER:], app_addr)
+    assert verify(signed), "서명 검사 실패"
+    broken = OUT / "tampered.bin"  # 1바이트를 바꾸면 검사에서 걸려야 한다
+    tamper(signed, broken)
+    assert not verify(broken), "바꾼 이미지가 검사를 통과했다"
+    broken.unlink()
+    test_update(slot)
+    print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}, app_signed.bin {len(data):,} B -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
+
+
+if __name__ == "__main__":
+    main()

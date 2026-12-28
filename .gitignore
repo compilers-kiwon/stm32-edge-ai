@@ -1,0 +1,14 @@
+# 개인 키는 올리지 않는다
+keys/
+
+.venv/
+__pycache__/
+/firmware/app/build/
+/firmware/boot/build/
+/firmware/out/
+
+# 이 PC 에만 두는 것
+/backup/
+/docs/
+/HANDOFF.md
+/.remember/
