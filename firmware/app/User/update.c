@@ -87,5 +87,7 @@ void update_poll(void)
         const char *err = receive();
         io_reply(err ? err : "OK");
         if (!err) io_reset();
+    } else {
+        app_command(cmd);
     }
 }

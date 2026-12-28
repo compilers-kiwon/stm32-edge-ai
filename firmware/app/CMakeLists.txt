@@ -41,7 +41,7 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
-# The app starts after the MCUboot header at 0x08010400 (see docs, "MCUboot")
+# The app starts after the MCUboot header at 0x08010400
 target_compile_definitions(stm32cubemx INTERFACE VECT_TAB_OFFSET=0x10400)
 
 # Link directories setup
@@ -54,6 +54,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     User/usb.c
     User/update.c
+    User/infer.c
+    ../nn.c
     ../boot/flash_map.c
     ../mcuboot/boot/bootutil/src/bootutil_public.c
     ../tinyusb/src/tusb.c
@@ -64,10 +66,19 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ../tinyusb/src/portable/st/stm32_fsdev/fsdev_common.c
 )
 
+# Number type of the inference code: -DNN_TYPE=FLOAT32, INT8 or INT16 (nn.h stops the build otherwise).
+# Only these two files see it, so the names cannot clash with HAL, TinyUSB or MCUboot
+set_source_files_properties(User/infer.c ../nn.c PROPERTIES
+    COMPILE_DEFINITIONS "${NN_TYPE}"
+    COMPILE_OPTIONS "-Wextra;-Werror;-Wdouble-promotion"
+)
+set_property(SOURCE ../nn.c APPEND PROPERTY COMPILE_OPTIONS -O2) # speed over size; the rest stays -Os
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     User
+    ..
     ../boot/include
     ../mcuboot/boot/bootutil/include
     ../mcuboot/boot/bootutil/src

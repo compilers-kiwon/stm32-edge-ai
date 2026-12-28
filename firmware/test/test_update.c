@@ -118,6 +118,8 @@ void io_reply(const char *line) { strcat(strcat(replies, line), "|"); }
 void io_poll(void) { }
 void io_feed(void) { feeds++; }
 void io_reset(void) { resets++; }
+static char passed; /* 앱의 기능은 train/check.py 가 시험한다. 여기서는 넘어오는지만 본다 */
+void app_command(char cmd) { passed = cmd; }
 
 static const char *command(const void *data, uint32_t len)
 {
@@ -231,6 +233,11 @@ int main(int argc, char **argv)
 
     factory();
     CHECK(boots("OK 0.1.0 confirmed|"));
+
+    /* 업데이트에 쓰지 않는 명령만 앱으로 넘긴다 */
+    CHECK(passed == 0);
+    command("D", 1);
+    CHECK(passed == 'D');
 
     /* 업데이트. 확정 전에는 새 업데이트를 받지 않는다 */
     CHECK(!strcmp(upload(v2, v2.len, 0), SENT) && resets == 1);

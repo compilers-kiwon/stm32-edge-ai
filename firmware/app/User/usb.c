@@ -9,6 +9,8 @@
 void app_main(void)
 {
     const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; /* io_cycles 가 쓰는 카운터를 켠다 */
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     tusb_init(0, &init);
     for (;;) update_poll();
 }
@@ -18,6 +20,8 @@ uint32_t tusb_time_millis_api(void) { return HAL_GetTick(); }
 void io_poll(void) { tud_task(); }
 
 void io_feed(void) { IWDG->KR = 0xAAAA; } /* 워치독이 꺼져 있으면 아무 일도 없다 */
+
+uint32_t io_cycles(void) { return DWT->CYCCNT; }
 
 bool io_read(void *dst, uint32_t len)
 {

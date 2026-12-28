@@ -1,6 +1,6 @@
 # STM32H563 펌웨어 템플릿
 
-MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로젝트는 여기서 시작해 앱에 기능을 얹는다.
+MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로젝트는 여기서 시작해 앱에 기능을 얹는다. 지금 앱에는 숫자 손글씨(MNIST) 인식이 들어 있다. 라이브러리 없이 C 로 쓴 추론이고, 빌드할 때 `FLOAT32`, `INT8`, `INT16` 중 하나를 고른다.
 
 - 서명이 맞는 앱만 실행한다(ECDSA P-256).
 - USB 시리얼로 새 앱을 받아 교체한다. Windows 에 드라이버가 필요 없다.
@@ -63,7 +63,7 @@ mkdir keys
 .venv\Scripts\python -I firmware\build.py 0.1.0
 ```
 
-끝에 `통과` 가 나오면 `firmware\out\` 에 `boot.bin` 과 `app_signed.bin` 이 있다. 숫자는 앱의 버전이다.
+끝에 `통과` 가 나오면 `firmware\out\` 에 `boot.bin` 과 추론 자료형별 앱 세 개(`app_FLOAT32_signed.bin`, `app_INT8_signed.bin`, `app_INT16_signed.bin`)가 있다. 숫자는 앱의 버전이다. 아래 명령의 `INT8` 자리에 쓸 자료형을 적는다.
 
 ## 처음 굽기 (ST-Link)
 
@@ -72,7 +72,7 @@ mkdir keys
 ```powershell
 STM32_Programmer_CLI -c port=SWD mode=HOTPLUG sn=<ST-Link 일련번호>
 STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -e [127 248]
-STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.bin 0x08000000 -v -w firmware\out\app_signed.bin 0x08010000 -v -rst
+STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.bin 0x08000000 -v -w firmware\out\app_INT8_signed.bin 0x08010000 -v -rst
 ```
 
 둘째 줄은 슬롯 0 끝의 교체 기록과 슬롯 1 을 지운다. 예전 기록이 남아 있으면 MCUboot 가 뜻밖에 앱을 교체하거나 되돌릴 수 있다.
@@ -81,7 +81,7 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 
 ```powershell
 .venv\Scripts\python firmware\update.py                               # 지금 앱의 버전
-.venv\Scripts\python firmware\update.py firmware\out\app_signed.bin   # 보내고, 새 앱이 뜨면 확정
+.venv\Scripts\python firmware\update.py firmware\out\app_INT8_signed.bin   # 보내고, 새 앱이 뜨면 확정
 ```
 
 `--no-confirm` 을 붙이면 확정하지 않아 60초 뒤 이전 앱으로 돌아간다. 되돌리기를 시험할 때 쓴다.
@@ -99,6 +99,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 ```powershell
 .venv\Scripts\python -I train\train.py            # 학습. model.h 와 기준값(train\out\ref.npz)을 새로 쓴다
 .venv\Scripts\python -I train\check.py            # PC 에서 세 자료형을 시험 그림 10,000장으로 대조
+.venv\Scripts\python train\check_board.py INT8    # 보드에 든 앱을 같은 그림으로 대조
 ```
 
 다시 학습하면 `model.h` 가 저장소의 것과 달라질 수 있다. 대조는 방금 학습한 모델과 한다.
@@ -106,7 +107,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 ## 내 기능 넣기
 
 - 반복해서 할 일은 `firmware\app\User\usb.c` 의 `app_main()` 에 넣고, `update_poll()` 을 계속 부른다. 새 앱을 확정한 바로 그 부팅에서는 60초 안에 다시 불러야 한다.
-- PC 와 주고받을 명령은 `firmware\app\User\update.c` 의 `update_poll()` 에 더한다. `I`, `U`, `C` 는 업데이트가 쓴다.
+- PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `D` 는 추론이 쓴다.
 - 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
 - 제품으로 쓸 때는 `usb.c` 의 USB 번호 `CAFE:4001` 을 자기 번호로 바꾼다. 시험용 번호다. `update.py` 의 번호도 함께 바꾼다.
 

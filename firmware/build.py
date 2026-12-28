@@ -2,10 +2,12 @@
 
     .venv\\Scripts\\python -I firmware\\build.py [버전, 기본 0.1.0]
 
-결과: firmware\\out\\boot.bin        -> 0x08000000
-      firmware\\out\\app_signed.bin  -> 0x08010000 (슬롯 0), 또는 update.py 로 USB 전송
+앱은 추론 자료형별로 하나씩, 모두 세 개를 만든다.
+결과: firmware\\out\\boot.bin                -> 0x08000000
+      firmware\\out\\app_<자료형>_signed.bin -> 0x08010000 (슬롯 0), 또는 update.py 로 USB 전송
 """
 import glob, os, re, struct, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 FW = Path(__file__).resolve().parent
@@ -13,6 +15,7 @@ OUT = FW / "out"
 KEY = FW.parent / "keys" / "dev.pem"
 IMGTOOL = str(Path(sys.executable).with_name("imgtool.exe"))
 FLASH, HEADER, SECTOR = 0x08000000, 0x400, 0x2000
+TYPES = "FLOAT32", "INT8", "INT16"
 
 # CMake, Ninja, GCC 는 CubeIDE 에 든 것을 쓴다
 IDE = r"C:\ST\STM32CubeIDE_2.1.0\STM32CubeIDE\plugins\*externaltools."
@@ -70,6 +73,29 @@ def tamper(src, dst):
     dst.write_bytes(data)
 
 
+def build_boot():
+    d = FW / "boot/build"
+    run("cmake", "-S", FW / "boot", "-B", d, "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=Generic",
+        "-DCMAKE_C_COMPILER=arm-none-eabi-gcc", "-DCMAKE_ASM_COMPILER=arm-none-eabi-gcc",
+        "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY")
+    return build(d, d / "boot.elf", OUT / "boot.bin")
+
+
+def build_app(nn_type):
+    d = FW / "app/build" / nn_type
+    run("cmake", "-S", FW / "app", "-B", d, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DNN_TYPE={nn_type}",
+        f"-DCMAKE_TOOLCHAIN_FILE={(FW / 'app/cmake/gcc-arm-none-eabi.cmake').as_posix()}")
+    size = build(d, d / "app.elf", d / "app.bin")
+    assert re.search(r" T nn_run$", run("arm-none-eabi-nm", d / "app.elf"), re.M), f"{nn_type}: 추론 코드가 빠졌다"
+    return size
+
+
+def build(folder, elf, binary):
+    run("cmake", "--build", folder)
+    run("arm-none-eabi-objcopy", "-O", "binary", elf, binary)
+    return run("arm-none-eabi-size", elf).splitlines()[1]
+
+
 def test_update(slot, app):
     """앱의 받는 코드와 MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
     t = OUT / "test"
@@ -108,30 +134,28 @@ def main():
     assert run(IMGTOOL, "getpub", "-k", KEY, "-e", "lang-c").split() == \
         (FW / "boot/pubkey.c").read_text().split(), "부트로더의 공개 키가 서명 키와 다르다"
 
-    run("cmake", "-S", FW / "boot", "-B", FW / "boot/build", "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=Generic",
-        "-DCMAKE_C_COMPILER=arm-none-eabi-gcc", "-DCMAKE_ASM_COMPILER=arm-none-eabi-gcc",
-        "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY")
-    run("cmake", "-S", FW / "app", "-B", FW / "app/build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-        f"-DCMAKE_TOOLCHAIN_FILE={(FW / 'app/cmake/gcc-arm-none-eabi.cmake').as_posix()}")
-    for name, elf in ("boot", FW / "boot/build/boot.elf"), ("app", FW / "app/build/app.elf"):
-        run("cmake", "--build", FW / name / "build")
-        run("arm-none-eabi-objcopy", "-O", "binary", elf, OUT / f"{name}.bin")
-        print(run("arm-none-eabi-size", elf).splitlines()[1])
+    with ThreadPoolExecutor() as ex:
+        jobs = {"boot": ex.submit(build_boot), **{t: ex.submit(build_app, t) for t in TYPES}}
+    for name, job in jobs.items():
+        print(f"{name:8}{job.result()}")
 
-    signed = OUT / "app_signed.bin"
-    sign(OUT / "app.bin", signed, version, slot["SLOT0_SIZE"])
-
-    boot, data = (OUT / "boot.bin").read_bytes(), signed.read_bytes()
+    boot = (OUT / "boot.bin").read_bytes()
     assert len(boot) <= slot["SLOT0_OFFSET"]
     check_vectors("boot", boot, FLASH)
-    check_vectors("app", data[HEADER:], app_addr)
-    assert verify(signed), "서명 검사 실패"
-    broken = OUT / "tampered.bin"  # 1바이트를 바꾸면 검사에서 걸려야 한다
-    tamper(signed, broken)
-    assert not verify(broken), "바꾼 이미지가 검사를 통과했다"
-    broken.unlink()
-    test_update(slot, OUT / "app.bin")
-    print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}, app_signed.bin {len(data):,} B -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
+    sizes = []
+    for t in TYPES:
+        signed = OUT / f"app_{t}_signed.bin"
+        sign(FW / "app/build" / t / "app.bin", signed, version, slot["SLOT0_SIZE"])
+        data = signed.read_bytes()
+        check_vectors(t, data[HEADER:], app_addr)
+        assert verify(signed), f"{t}: 서명 검사 실패"
+        broken = OUT / "tampered.bin"  # 1바이트를 바꾸면 검사에서 걸려야 한다
+        tamper(signed, broken)
+        assert not verify(broken), f"{t}: 바꾼 이미지가 검사를 통과했다"
+        broken.unlink()
+        sizes.append(f"app_{t}_signed.bin {len(data):,} B")
+    test_update(slot, FW / "app/build/INT8/app.bin")  # 자료형과 상관없는 시험이라 가장 작은 앱으로 한 번만
+    print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}\n{', '.join(sizes)} -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
 
 
 if __name__ == "__main__":

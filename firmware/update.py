@@ -1,8 +1,8 @@
 """USB 로 앱을 업데이트한다. pyserial 이 필요하다(requirements.txt).
 
     .venv\\Scripts\\python firmware\\update.py                                      지금 앱의 버전 보기
-    .venv\\Scripts\\python firmware\\update.py firmware\\out\\app_signed.bin          보내고, 새 앱이 뜨면 확정
-    .venv\\Scripts\\python firmware\\update.py firmware\\out\\app_signed.bin --no-confirm   확정하지 않음(60초 뒤 되돌아감)
+    .venv\\Scripts\\python firmware\\update.py firmware\\out\\app_INT8_signed.bin          보내고, 새 앱이 뜨면 확정
+    .venv\\Scripts\\python firmware\\update.py firmware\\out\\app_INT8_signed.bin --no-confirm   확정하지 않음(60초 뒤 되돌아감)
 """
 import struct, sys, time, zlib
 
@@ -69,7 +69,7 @@ def main():
         return
     image = open(args[0], "rb").read()
     if len(image) < 32 or struct.unpack_from("<I", image)[0] != 0x96F3B83D:
-        sys.exit("서명된 앱 이미지가 아닙니다. build.py 가 만든 app_signed.bin 을 주세요.")
+        sys.exit("서명된 앱 이미지가 아닙니다. build.py 가 만든 app_<자료형>_signed.bin 을 주세요.")
     version = "%d.%d.%d" % struct.unpack_from("<BBH", image, 20)
     print("보낼 앱:", version)
     send(image)

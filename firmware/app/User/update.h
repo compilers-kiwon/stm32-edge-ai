@@ -2,7 +2,8 @@
  * 명령은 1바이트, 답은 OK 또는 ERR 로 시작하는 한 줄이다.
  *   I  실행 중인 버전과 확정 여부
  *   U  크기(4바이트)와 CRC32(4바이트)를 받고, OK ready 를 답한 뒤 이미지를 받는다
- *   C  실행 중인 앱을 확정한다 */
+ *   C  실행 중인 앱을 확정한다
+ * 나머지는 app_command 로 넘긴다. */
 #ifndef UPDATE_H
 #define UPDATE_H
 
