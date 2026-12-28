@@ -4,6 +4,9 @@ keys/
 .venv/
 __pycache__/
 /firmware/app/build/
+/firmware/*/Debug/
+/firmware/*/Release/
+/firmware/*/.settings/language.settings.xml
 /firmware/boot/build/
 /firmware/out/
 

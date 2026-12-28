@@ -65,6 +65,13 @@ mkdir keys
 
 끝에 `통과` 가 나오면 `firmware\out\` 에 `boot.bin` 과 추론 자료형별 앱 세 개(`app_FLOAT32_signed.bin`, `app_INT8_signed.bin`, `app_INT16_signed.bin`)가 있다. 숫자는 앱의 버전이다. 아래 명령의 `INT8` 자리에 쓸 자료형을 적는다.
 
+## CubeIDE 에서 열기
+
+`File` → `Import...` → `General` → `Existing Projects into Workspace` 에서 `firmware\app` 폴더를 고른다. "Copy projects into workspace" 는 끈다(켜면 폴더 밖의 소스를 찾지 못한다).
+
+- 앱은 Debug 와 Release 둘 다 INT8 이다. 다른 자료형은 `app` 프로젝트 속성의 `C/C++ Build` → `Settings` → `MCU/MPU GCC Compiler` → `Preprocessor` 에서 `INT8` 을 `INT16` 이나 `FLOAT32` 로 바꾼다.
+- **CubeIDE 의 Run/Debug 로 굽지 않는다.** 서명이 없어 다음 리셋부터 부트로더가 띄우지 않는다. 보드에 넣을 앱은 `build.py` 로 만든다.
+
 ## 처음 굽기 (ST-Link)
 
 `STM32_Programmer_CLI` 는 CubeIDE 의 `plugins\*cubeprogrammer*\tools\bin` 에 있다. 굽기 전에 ST-Link 일련번호와 디바이스 ID `0x484` 를 확인한다. 다른 보드가 함께 꽂혀 있을 수 있다. 옵션 바이트는 바꾸지 않는다.
@@ -108,7 +115,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 
 - 반복해서 할 일은 `firmware\app\User\usb.c` 의 `app_main()` 에 넣고, `update_poll()` 을 계속 부른다. 새 앱을 확정한 바로 그 부팅에서는 60초 안에 다시 불러야 한다.
 - PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `D` 는 추론이 쓴다.
-- 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
+- 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeIDE 는 `User\` 에 넣은 파일을 알아서 빌드하고, `app` 폴더 밖의 파일은 프로젝트의 `shared` 에 링크로 더한다. 설정을 바꾸면 양쪽에 모두 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
 - 제품으로 쓸 때는 `usb.c` 의 USB 번호 `CAFE:4001` 을 자기 번호로 바꾼다. 시험용 번호다. `update.py` 의 번호도 함께 바꾼다.
 
 ## 알아 둘 한계
