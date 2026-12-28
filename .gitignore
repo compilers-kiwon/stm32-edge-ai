@@ -7,6 +7,10 @@ __pycache__/
 /firmware/boot/build/
 /firmware/out/
 
+# 다시 받거나 만들 수 있는 것
+/train/data/
+/train/out/
+
 # 이 PC 에만 두는 것
 /backup/
 /docs/

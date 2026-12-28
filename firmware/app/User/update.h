@@ -13,11 +13,15 @@
  * 새 앱을 확정한 부팅에서는 부트로더가 켠 워치독이 계속 돌므로 60초 안에 다시 불러야 한다. */
 void update_poll(void);
 
+/* 업데이트에 쓰지 않는 명령. 앱의 기능은 여기에 넣는다(infer.c). 모르는 명령은 무시한다. */
+void app_command(char cmd);
+
 /* 아래는 usb.c 가 구현한다. PC 시험에서는 test_update.c 가 대신한다. */
 bool io_read(void *dst, uint32_t len); /* 정확히 len 바이트. 2초 동안 아무것도 안 오면 false */
 void io_reply(const char *line);
 void io_poll(void);
 void io_feed(void); /* 워치독 초기화 */
+uint32_t io_cycles(void); /* CPU 사이클 수. 32비트라 250 MHz 에서 약 17초마다 넘친다 */
 void io_reset(void); /* 보낸 답이 나갈 시간을 준 뒤 리셋한다 */
 
 #endif

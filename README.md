@@ -24,9 +24,12 @@ firmware\build.py     부트로더·앱 빌드, 서명, 검사, PC 시험
 firmware\update.py    USB 로 앱 보내기
 firmware\boot\        부트로더: main, 플래시 연결 코드, MCUboot 설정, 공개 키
 firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\
-firmware\test\        업데이트 PC 시험
+firmware\nn.c, nn.h     추론 코드
+firmware\model.h      학습한 가중치. train.py 가 만든다
+firmware\test\        업데이트와 추론 PC 시험
 firmware\mcuboot\     MCUboot v2.4.0 중 쓰는 폴더만. `swap_offset.c` 의 조건문 하나를 고쳤다("Local change" 주석)
 firmware\tinyusb\     TinyUSB 0.21.0 원본 중 쓰는 폴더만
+train\                모델 학습과 대조
 keys\dev.pem          서명용 개인 키. git 에 올리지 않는다
 ```
 
@@ -82,6 +85,23 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 ```
 
 `--no-confirm` 을 붙이면 확정하지 않아 60초 뒤 이전 앱으로 돌아간다. 되돌리기를 시험할 때 쓴다.
+
+## 모델 학습과 대조
+
+저장소에는 학습한 가중치(`firmware\model.h`)만 있고, 그림과 대조용 기준값은 없다. 펌웨어를 빌드하고 쓰는 데는 필요 없다. 대조하거나 다시 학습하려면 먼저 그림을 받는다.
+
+```powershell
+.venv\Scripts\python -m pip install -r train\requirements.txt
+mkdir train\data
+foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't10k-labels-idx1') { curl.exe -fo "train\data\$f-ubyte.gz" "https://ossci-datasets.s3.amazonaws.com/mnist/$f-ubyte.gz" }
+```
+
+```powershell
+.venv\Scripts\python -I train\train.py            # 학습. model.h 와 기준값(train\out\ref.npz)을 새로 쓴다
+.venv\Scripts\python -I train\check.py            # PC 에서 세 자료형을 시험 그림 10,000장으로 대조
+```
+
+다시 학습하면 `model.h` 가 저장소의 것과 달라질 수 있다. 대조는 방금 학습한 모델과 한다.
 
 ## 내 기능 넣기
 
