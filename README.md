@@ -22,7 +22,7 @@ MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로
 ```
 firmware\build.py     부트로더·앱 빌드, 서명, 검사, PC 시험
 firmware\update.py    USB 로 앱 보내기
-firmware\boot\        부트로더: main, 플래시 연결 코드, MCUboot 설정, 공개 키
+firmware\boot\        부트로더: boot.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 boot.c, flash_map.c, include\. 공개 키는 pubkey.c
 firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\
 firmware\nn.c, nn.h     추론 코드
 firmware\model.h      학습한 가중치. train.py 가 만든다
@@ -67,10 +67,10 @@ mkdir keys
 
 ## CubeIDE 에서 열기
 
-`File` → `Import...` → `General` → `Existing Projects into Workspace` 에서 `firmware\app` 폴더를 고른다. "Copy projects into workspace" 는 끈다(켜면 폴더 밖의 소스를 찾지 못한다).
+`File` → `Import...` → `General` → `Existing Projects into Workspace` 에서 `firmware\app`(앱)과 `firmware\boot`(부트로더) 폴더를 하나씩 가져온다. "Copy projects into workspace" 는 끈다(켜면 폴더 밖의 소스를 찾지 못한다).
 
 - 앱은 Debug 와 Release 둘 다 INT8 이다. 다른 자료형은 `app` 프로젝트 속성의 `C/C++ Build` → `Settings` → `MCU/MPU GCC Compiler` → `Preprocessor` 에서 `INT8` 을 `INT16` 이나 `FLOAT32` 로 바꾼다.
-- **CubeIDE 의 Run/Debug 로 굽지 않는다.** 서명이 없어 다음 리셋부터 부트로더가 띄우지 않는다. 보드에 넣을 앱은 `build.py` 로 만든다.
+- **CubeIDE 의 Run/Debug 로 굽지 않는다.** 앱은 서명이 없어 다음 리셋부터 부트로더가 띄우지 않고, 부트로더는 `build.py` 의 검사를 거치지 않은 것이다. 보드에 넣을 파일은 둘 다 `build.py` 로 만든다.
 
 ## 처음 굽기 (ST-Link)
 
@@ -115,7 +115,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 
 - 반복해서 할 일은 `firmware\app\User\usb.c` 의 `app_main()` 에 넣고, `update_poll()` 을 계속 부른다. 새 앱을 확정한 바로 그 부팅에서는 60초 안에 다시 불러야 한다.
 - PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `D` 는 추론이 쓴다.
-- 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeIDE 는 `User\` 에 넣은 파일을 알아서 빌드하고, `app` 폴더 밖의 파일은 프로젝트의 `shared` 에 링크로 더한다. 설정을 바꾸면 양쪽에 모두 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
+- 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeIDE 는 `User\` 에 넣은 파일을 알아서 빌드하고, `app` 폴더 밖의 파일은 프로젝트의 `shared` 에 링크로 더한다. 부트로더도 같은 관계지만, `firmware\boot\CMakeLists.txt` 는 CubeMX 가 만든 파일(`Core`, `Drivers`)을 폴더째로 읽으므로 그것은 적지 않아도 된다. 설정을 바꾸면 양쪽에 모두 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
 - 제품으로 쓸 때는 `usb.c` 의 USB 번호 `CAFE:4001` 을 자기 번호로 바꾼다. 시험용 번호다. `update.py` 의 번호도 함께 바꾼다.
 
 ## 알아 둘 한계

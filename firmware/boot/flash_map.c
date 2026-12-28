@@ -23,11 +23,13 @@ static int in_range(const struct flash_area *fa, uint32_t off, uint32_t len)
     return off <= fa->fa_size && len <= fa->fa_size - off;
 }
 
-/* 쓰거나 지운 뒤 캐시에 남은 옛 값을 버린다. 부트로더에서는 캐시가 꺼져 있다. */
+/* 쓰거나 지운 뒤 캐시에 남은 옛 값을 버린다. 부트로더는 캐시를 쓰지 않아 HAL 에 이 모듈이 없다. */
 static int finish(HAL_StatusTypeDef status)
 {
     HAL_FLASH_Lock();
+#ifdef HAL_ICACHE_MODULE_ENABLED
     if (ICACHE->CR & ICACHE_CR_EN) HAL_ICACHE_Invalidate();
+#endif
     return status == HAL_OK ? 0 : -1;
 }
 

@@ -1,5 +1,6 @@
 /* MCUboot 로 서명을 검사하고(필요하면 슬롯을 교체하고) 앱으로 넘어간다.
- * 클럭은 리셋 기본값 그대로 쓰고 캐시와 USB 는 켜지 않는다. */
+ * CubeMX 가 만든 main() 이 초기화를 마치고 boot_main() 을 부른다. 클럭은 리셋 상태와 같은
+ * HSI 32 MHz 이고 캐시와 USB 는 켜지 않는다(boot.ioc). */
 #include "stm32h5xx_hal.h"
 #include "bootutil/bootutil.h"
 #include "bootutil/image.h"
@@ -13,7 +14,7 @@ const int bootutil_key_cnt = 1;
 
 #define TRIAL_SECONDS 60
 
-/* 멈춘 이유. LED 배선을 모르므로 ST-Link 로 이 변수를 읽는다. */
+/* 멈춘 이유. LED 배선을 모르므로 ST-Link 로 이 변수를 읽는다. 0 이면 boot_main() 에 오기 전이다. */
 enum { BOOT_RUNNING = 0xB0070001, BOOT_NO_VALID_IMAGE, BOOT_BAD_VECTOR, BOOT_ASSERT, BOOT_FAULT };
 volatile uint32_t boot_status;
 
@@ -37,9 +38,8 @@ int default_CSPRNG(uint8_t *dest, unsigned int size)
     return 0;
 }
 
-void SysTick_Handler(void) { HAL_IncTick(); }
-void NMI_Handler(void) { if (!flash_map_nmi()) stop(BOOT_FAULT); }
-void HardFault_Handler(void) { stop(BOOT_FAULT); }
+/* Core/Src/stm32h5xx_it.c 의 NMI·HardFault 와 main.c 의 Error_Handler 가 부른다. */
+void boot_fault(void) { stop(BOOT_FAULT); }
 
 /* 확정 전 앱으로 넘어갈 때만 켠다. TRIAL_SECONDS 안에 확정되지 않으면 리셋되고, 다음 부팅에서
  * MCUboot 가 이전 앱으로 되돌린다. 고장 난 앱은 스스로 켜지 못할 수 있어 여기서 켠다.
@@ -60,7 +60,7 @@ static void jump(uint32_t vectors)
     if (sp <= SRAM1_BASE || sp > SRAM1_BASE + 640 * 1024 || (sp & 7) ||
         pc < vectors || pc >= FLASH_BASE + SLOT0_OFFSET + SLOT0_SIZE || !(pc & 1)) stop(BOOT_BAD_VECTOR);
 
-    /* 부트로더가 켠 것은 SysTick 하나다. 끄고, 걸려 있던 요청도 지운다. */
+    /* 부트로더가 켠 인터럽트는 SysTick 하나다. 끄고, 걸려 있던 요청도 지운다. */
     SysTick->CTRL = 0;
     SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
     SCB->VTOR = vectors;
@@ -71,15 +71,9 @@ static void jump(uint32_t vectors)
     __builtin_unreachable();
 }
 
-int main(void)
+void boot_main(void)
 {
-    /* 사이클 카운터를 0 부터 돌린다. 앱이 시작하자마자 읽으면 부팅에 걸린 사이클 수다. */
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-
     boot_status = BOOT_RUNNING;
-    HAL_Init();
 
     struct boot_rsp rsp;
     FIH_DECLARE(ok, FIH_FAILURE);
