@@ -25,7 +25,7 @@ firmware\update.py    USB 로 앱 보내기
 firmware\boot\        부트로더: main, 플래시 연결 코드, MCUboot 설정, 공개 키
 firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\
 firmware\test\        업데이트 PC 시험
-firmware\mcuboot\     MCUboot v2.4.0 원본 중 쓰는 폴더만
+firmware\mcuboot\     MCUboot v2.4.0 중 쓰는 폴더만. `swap_offset.c` 의 조건문 하나를 고쳤다("Local change" 주석)
 firmware\tinyusb\     TinyUSB 0.21.0 원본 중 쓰는 폴더만
 keys\dev.pem          서명용 개인 키. git 에 올리지 않는다
 ```

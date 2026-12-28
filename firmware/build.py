@@ -70,13 +70,15 @@ def tamper(src, dst):
     dst.write_bytes(data)
 
 
-def test_update(slot):
+def test_update(slot, app):
     """앱의 받는 코드와 MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
     t = OUT / "test"
     t.mkdir(exist_ok=True)
-    (t / "v2.bin").write_bytes((OUT / "app.bin").read_bytes() + os.urandom(10000))  # 차지하는 섹터 수를 다르게
     (t / "big.bin").write_bytes(os.urandom(slot["SLOT0_SIZE"] - SECTOR - HEADER - 160))  # 160: 서명과 해시 자리
-    for name, src, version in ("v1", OUT / "app.bin", "0.1.0"), ("v2", t / "v2.bin", "0.2.0"), ("max", t / "big.bin", "0.3.0"):
+    extras = 1, 4  # v2 가 더 차지하는 섹터 수. 2 이상이어야 드러나는 MCUboot 버그가 있었다(swap_offset.c 의 "Local change")
+    for e in extras:
+        (t / f"v2_{e}.bin").write_bytes(app.read_bytes() + os.urandom(e * SECTOR))
+    for name, src, version in ("v1", app, "0.1.0"), ("max", t / "big.bin", "0.3.0"), *((f"v2_{e}", t / f"v2_{e}.bin", "0.2.0") for e in extras):
         sign(src, t / f"{name}.signed", version, slot["SLOT0_SIZE"])
     tamper(t / "v1.signed", t / "tampered.signed")
     boot, ext = FW / "mcuboot/boot/bootutil", FW / "mcuboot/ext"
@@ -85,15 +87,16 @@ def test_update(slot):
     src = [{"BL": boot, "EXT": ext}[a] / b for a, b in names]
     run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "boot/pubkey.c", *src,
         *(f"-I{d}" for d in (FW / "boot/include", boot / "include", boot / "src", ext / "tinycrypt/lib/include", ext / "mbedtls-asn1/include")))
-    test = [str(t / "test_update.exe"), *(str(t / f"{n}.signed") for n in ("v1", "v2", "tampered", "max"))]
-    print(run(*test).strip())
-    # 전원 차단 시험은 나눠서 동시에 돌린다
     n = min(8, max(1, (os.cpu_count() or 2) // 2))
-    jobs = [subprocess.Popen([*test, str(i), str(n)], stdout=subprocess.PIPE, text=True, encoding="utf-8") for i in range(n)]
-    out = [(j.communicate()[0], j.returncode) for j in jobs]
-    if any(code for _, code in out):
-        sys.exit("전원 차단 시험 실패\n" + "\n".join(o for o, code in out if code))
-    print(f"전원 차단 시험 통과: 플래시 작업 {out[0][0]}곳에서 각각 끊어 봄")
+    for e in extras:
+        test = [str(t / "test_update.exe"), *(str(t / f"{i}.signed") for i in ("v1", f"v2_{e}", "tampered", "max"))]
+        print(run(*test).strip())
+        # 전원 차단 시험은 나눠서 동시에 돌린다
+        jobs = [subprocess.Popen([*test, str(i), str(n)], stdout=subprocess.PIPE, text=True, encoding="utf-8") for i in range(n)]
+        out = [(j.communicate()[0], j.returncode) for j in jobs]
+        if any(code for _, code in out):
+            sys.exit(f"전원 차단 시험 실패(섹터 차이 {e})\n" + "\n".join(o for o, code in out if code))
+        print(f"전원 차단 시험 통과(섹터 차이 {e}): 플래시 작업 {out[0][0]}곳에서 각각 끊어 봄")
 
 
 def main():
@@ -127,7 +130,7 @@ def main():
     tamper(signed, broken)
     assert not verify(broken), "바꾼 이미지가 검사를 통과했다"
     broken.unlink()
-    test_update(slot)
+    test_update(slot, OUT / "app.bin")
     print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}, app_signed.bin {len(data):,} B -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
 
 

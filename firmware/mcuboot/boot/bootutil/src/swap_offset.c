@@ -141,9 +141,13 @@ int boot_read_image_header(struct boot_loader_state *state, int slot,
                 }
             } else {
                 if (slot == 0) {
+                    /* Local change to MCUboot v2.4.0: idx counts from BOOT_STATUS_IDX_0, last_idx
+                     * from 0. Upstream compares them directly and reads the wrong header when the
+                     * swap of the last sector is resumed.
+                     */
                     if ((bs->idx > BOOT_STATUS_IDX_0 ||
                          (bs->idx == BOOT_STATUS_IDX_0 && bs->state == BOOT_STATUS_STATE_1)) &&
-                        bs->idx <= last_idx) {
+                        (bs->idx - BOOT_STATUS_IDX_0) <= last_idx) {
                         slot = 1;
                         off = 0;
                     } else {
