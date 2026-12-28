@@ -12,7 +12,7 @@ extern const unsigned int ecdsa_pub_key_len;
 const struct bootutil_key bootutil_keys[] = { { ecdsa_pub_key, &ecdsa_pub_key_len } };
 const int bootutil_key_cnt = 1;
 
-#define TRIAL_SECONDS 60
+#define TRIAL_SECONDS (60)
 
 /* 멈춘 이유. LED 배선을 모르므로 ST-Link 로 이 변수를 읽는다. 0 이면 boot_main() 에 오기 전이다. */
 enum { BOOT_RUNNING = 0xB0070001, BOOT_NO_VALID_IMAGE, BOOT_BAD_VECTOR, BOOT_ASSERT, BOOT_FAULT };

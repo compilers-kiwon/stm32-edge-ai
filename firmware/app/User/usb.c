@@ -4,7 +4,7 @@
 #include "tusb.h"
 #include "update.h"
 
-#define TIMEOUT_MS 2000
+#define TIMEOUT_MS (2000)
 
 void app_main(void)
 {

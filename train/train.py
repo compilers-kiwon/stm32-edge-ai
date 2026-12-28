@@ -151,7 +151,7 @@ def header(models):
             s += c_array("nn_t", f"W{n}", m[f"w{n}"], fmt)
             s += c_array("acc_t", f"B{n}", m[f"b{n}"], fmt)
             if name == "FLOAT32":
-                s += f"#define Q{n} 0\n"
+                s += f"#define Q{n} (0)\n"
                 continue
             mult, shift = m["q"][n - 1]
             if n == 3:

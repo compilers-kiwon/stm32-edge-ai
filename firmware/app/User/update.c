@@ -5,7 +5,7 @@
 #include "flash_map_backend/flash_map_backend.h"
 #include "update.h"
 
-#define IMAGE_OFFSET FLASH_SECTOR_BYTES                /* swap using offset: 새 이미지는 둘째 섹터부터 */
+#define IMAGE_OFFSET (FLASH_SECTOR_BYTES)              /* swap using offset: 새 이미지는 둘째 섹터부터 */
 #define IMAGE_MAX    (SLOT0_SIZE - FLASH_SECTOR_BYTES) /* 마지막 섹터는 교체 상태 자리 */
 
 static uint8_t buf[1024];

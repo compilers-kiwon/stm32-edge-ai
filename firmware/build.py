@@ -38,7 +38,7 @@ def number(path, pattern):
 
 def check_layout():
     """주소가 적힌 네 파일이 서로 맞는지 본다."""
-    slot = {n: number("boot/include/sysflash/sysflash.h", rf"#define {n}\s+(0x\w+?)u") for n in
+    slot = {n: number("boot/include/sysflash/sysflash.h", rf"#define {n}\s+\((0x\w+?)u\)") for n in
             ("SLOT0_OFFSET", "SLOT0_SIZE", "SLOT1_OFFSET", "SLOT1_SIZE")}
     s0, app = slot["SLOT0_OFFSET"], FLASH + slot["SLOT0_OFFSET"] + HEADER
     ld = r"FLASH\s+\(rx\)\s*: ORIGIN = (0x\w+)", r"FLASH\s+\(rx\)\s*: ORIGIN = 0x\w+,\s*LENGTH = (\d+)K"
