@@ -86,6 +86,15 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 
 둘째 줄은 슬롯 0 끝의 교체 기록과 슬롯 1 을 지운다. 예전 기록이 남아 있으면 MCUboot 가 뜻밖에 앱을 교체하거나 되돌릴 수 있다.
 
+부트로더가 앱으로 넘어가지 못하면 멈추고 LED 로 이유를 보인다. 정상으로 켜지면 세 LED 는 꺼져 있다.
+
+| 켜진 LED | 이유 |
+|---|---|
+| LED1 | 실행할 앱이 없다. 비어 있거나 서명이 맞지 않는다 |
+| LED2 | 앱의 시작 주소가 이상하다. 확정 전 앱이면 60초 뒤 리셋되어 이전 앱으로 돌아간다 |
+| LED1, LED2 | MCUboot 의 assert |
+| LED3 | 폴트나 HAL 오류 |
+
 ## USB 로 업데이트
 
 ```powershell

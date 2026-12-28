@@ -14,13 +14,27 @@ const int bootutil_key_cnt = 1;
 
 #define TRIAL_SECONDS (60)
 
-/* 멈춘 이유. LED 배선을 모르므로 ST-Link 로 이 변수를 읽는다. 0 이면 boot_main() 에 오기 전이다. */
+/* 멈춘 이유. LED1~3 을 1, 2, 4 자리로 켠다.
+ *   LED1: 실행할 앱 없음    LED2: 앱의 시작 주소 이상    LED1+LED2: assert    LED3: 폴트, HAL 오류
+ * ST-Link 로 이 변수를 읽어도 된다. 0 이면 boot_main() 에 오기 전이다. */
 enum { BOOT_RUNNING = 0xB0070001, BOOT_NO_VALID_IMAGE, BOOT_BAD_VECTOR, BOOT_ASSERT, BOOT_FAULT };
 volatile uint32_t boot_status;
 
+/* STEVAL-MKI109D 의 LED(PINMAP.md). 핀이 Low 일 때 켜진다. */
+#define LED1 (GPIO_PIN_14)
+#define LED2 (GPIO_PIN_13)
+#define LED3 (GPIO_PIN_15)
+
+/* 폴트 안에서도 부르므로 인터럽트나 시간에 기대지 않는다. LED 핀은 여기서만 건드린다. */
 static void stop(uint32_t why)
 {
     boot_status = why;
+    uint32_t code = why - BOOT_RUNNING;
+    uint32_t on = (code & 1 ? LED1 : 0) | (code & 2 ? LED2 : 0) | (code & 4 ? LED3 : 0);
+    GPIO_InitTypeDef led = { .Pin = LED1 | LED2 | LED3, .Mode = GPIO_MODE_OUTPUT_PP };
+    __HAL_RCC_GPIOE_CLK_ENABLE();
+    GPIOE->BSRR = (led.Pin & ~on) | on << 16; /* 켤 것은 Low, 나머지는 High */
+    HAL_GPIO_Init(GPIOE, &led);
     for (;;) { }
 }
 
