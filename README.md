@@ -1,5 +1,7 @@
 # STM32H563 펌웨어 템플릿
 
+보드는 ST 의 STEVAL-MKI109D 다. 핀 배치는 [PINMAP.md](PINMAP.md) 에 있다.
+
 MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로젝트는 여기서 시작해 앱에 기능을 얹는다. 지금 앱에는 숫자 손글씨(MNIST) 인식이 들어 있다. 라이브러리 없이 C 로 쓴 추론이고, 빌드할 때 `FLOAT32`, `INT8`, `INT16` 중 하나를 고른다.
 
 - 서명이 맞는 앱만 실행한다(ECDSA P-256).
@@ -115,6 +117,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 
 - 반복해서 할 일은 `firmware\app\User\usb.c` 의 `app_main()` 에 넣고, `update_poll()` 을 계속 부른다. 새 앱을 확정한 바로 그 부팅에서는 60초 안에 다시 불러야 한다.
 - PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `D` 는 추론이 쓴다.
+- LED 와 버튼은 `main.h` 의 `LED1_Pin`, `BT1_Pin` 같은 이름으로 쓴다. 쓰는 법과 나머지 핀은 [PINMAP.md](PINMAP.md) 에 있다.
 - 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeIDE 는 `User\` 에 넣은 파일을 알아서 빌드하고, `app` 폴더 밖의 파일은 프로젝트의 `shared` 에 링크로 더한다. 부트로더도 같은 관계지만, `firmware\boot\CMakeLists.txt` 는 CubeMX 가 만든 파일(`Core`, `Drivers`)을 폴더째로 읽으므로 그것은 적지 않아도 된다. 설정을 바꾸면 양쪽에 모두 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
 - 제품으로 쓸 때는 `usb.c` 의 USB 번호 `CAFE:4001` 을 자기 번호로 바꾼다. 시험용 번호다. `update.py` 의 번호도 함께 바꾼다.
 
