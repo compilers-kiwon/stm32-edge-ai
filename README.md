@@ -122,3 +122,16 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 
 - 버전 응답과 확정은 되는데 이미지를 받는 부분만 고장 난 앱은 확정된다. 이때는 ST-Link 가 필요하다.
 - 칩의 읽기·쓰기 보호는 켜지 않았다. ST-Link 를 꽂을 수 있으면 부트로더도 바꿀 수 있다.
+
+## 라이선스
+
+직접 쓴 코드와 학습한 가중치(`model.h`)는 MIT 다([LICENSE](LICENSE)). 함께 넣은 다른 코드는 MIT 가 아니라 각자의 라이선스를 따른다.
+
+| 경로 | 라이선스 |
+|---|---|
+| `firmware\mcuboot\` | Apache-2.0 |
+| `firmware\mcuboot\ext\tinycrypt\` | BSD(폴더의 `LICENSE` 와 파일 머리말) |
+| `firmware\tinyusb\` | MIT, Copyright (c) 2012-2026 hathach |
+| `firmware\app\Drivers\CMSIS\`, `firmware\boot\Drivers\CMSIS\` | Apache-2.0 |
+| `firmware\app\Drivers\STM32H5xx_HAL_Driver\`, `firmware\boot\Drivers\STM32H5xx_HAL_Driver\` | BSD-3-Clause |
+| CubeMX 가 만든 `Core\`, 링커 스크립트, 시작 코드 | STMicroelectronics. 파일 머리말의 조건 |
