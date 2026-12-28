@@ -2,14 +2,14 @@
 
 MCU 는 STM32H563ZIT6(LQFP144)다. [ST 공식 회로도](https://www.st.com/resource/en/schematic_pack/steval-mki109d-schematic.pdf)(Rev 1, 2024년 10월)에서 옮겼고, MCU 핀 번호는 CubeMX 의 핀 목록과 맞춰 봤다.
 
-- 실물 보드의 배선은 재 보지 않았다. 보드 리비전이 다르면 회로도부터 확인한다.
+- 실물 보드에서는 PE14 를 Low 로 하면 LED1(D1)이 켜지는 것만 한 번 봤다(2026-12-28). 나머지 배선은 재 보지 않았다. 보드 리비전이 다르면 회로도부터 확인한다.
 - 전원과 전류 측정 회로의 용도는 회로도의 신호 이름으로 적었다.
 
 ## 기본 핀
 
 | 기능 | 핀 | 동작 |
 |---|---|---|
-| LED1 / LED2 / LED3 | PE14 / PE13 / PE15 | Low 일 때 켜짐. 부트로더가 멈춘 이유를 표시할 때도 쓴다 |
+| LED1(D1) / LED2(D2) / LED3(D3) | PE14 / PE13 / PE15 | Low 일 때 켜짐. 부트로더가 멈춘 이유를 표시할 때도 쓴다 |
 | USB LED(D4) | PA8 | Low 일 때 켜짐 |
 | INT1~INT4 LED | PD12 / PD13 / PD14 / PD15 | High 일 때 켜짐. 센서 인터럽트 선과 같은 선이다 |
 | BT1 | PD11 | 누르면 High(외부 풀다운) |
