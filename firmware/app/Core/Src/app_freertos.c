@@ -84,7 +84,7 @@ const osMessageQueueAttr_t resultQueue_attributes = {
 /* USER CODE BEGIN 5 */
 void vApplicationMallocFailedHook(void)
 {
-  NVIC_SystemReset(); /* 힙이 모자라다. configTOTAL_HEAP_SIZE 를 본다 */
+  configASSERT(0); /* 힙이 모자라다. configTOTAL_HEAP_SIZE 를 본다 */
 }
 /* USER CODE END 5 */
 
@@ -93,7 +93,7 @@ void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
 {
   (void)xTask;
   (void)pcTaskName;
-  NVIC_SystemReset();
+  configASSERT(0);
 }
 /* USER CODE END 4 */
 

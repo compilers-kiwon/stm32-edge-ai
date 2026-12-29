@@ -45,7 +45,7 @@
 
 /* USER CODE BEGIN Includes */
 /* Section where include file can be added */
-#include "stm32h5xx.h" /* NVIC_SystemReset */
+#include "stm32h5xx.h"
 /* USER CODE END Includes */
 
 /* Ensure definitions are only used by the compiler, and not by the assembler. */
@@ -170,8 +170,9 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 /* Normal assert() semantics without relying on the provision of an assert.h
 header file. */
 /* USER CODE BEGIN 1 */
-/* 멈춰 있는 대신 리셋한다. 확정하지 않은 새 앱이면 MCUboot 가 이전 앱으로 되돌린다 */
-#define configASSERT( x ) if ((x) == 0) {NVIC_SystemReset();}
+/* 정의되지 않은 명령으로 폴트를 내어 덤프를 남기고 리셋한다(User/crash.c). 확정하지 않은 새 앱이면 MCUboot 가 이전 앱으로 되돌린다.
+ * 줄 번호는 주석으로만 들어간다. 없으면 컴파일러가 한 함수의 assert 들을 하나로 합쳐 어느 줄인지 알 수 없다 */
+#define configASSERT( x ) if ((x) == 0) { __asm volatile("udf #1 @ %c0" :: "i"(__LINE__)); __builtin_unreachable(); }
 /* USER CODE END 1 */
 
 #define SysTick_Handler xPortSysTickHandler

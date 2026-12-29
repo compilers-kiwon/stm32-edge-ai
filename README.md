@@ -138,7 +138,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 - `usbTask` 는 USB 인터럽트나 새 결과가 깨울 때까지 잔다. TinyUSB 함수는 이 태스크에서만 부른다.
 - 요청은 답을 기다리지 않고 16개까지 미리 보낼 수 있다. 큐가 가득 차면 `D` 에 `ERR busy` 로 답하고, PC 는 10 ms 쉬었다 `D` 를 다시 보낸다(`train\check_board.py`). 큐 길이는 `app.ioc` 에서 바꾸고, 늘리면 `configTOTAL_HEAP_SIZE` 도 요청 하나에 832 B 씩 늘린다. 30개를 넘기면, 답을 읽지 않는 PC 를 기다리다가 앱을 확정한 부팅에서 워치독에 걸릴 수 있다.
 - `inferTask` 나 `ledTask` 가 5초 동안 돌지 않으면 `I` 의 답 끝에 `stalled` 가 붙고, 확정을 거절하고, 워치독을 갱신하지 않는다.
-- 스택 넘침, 힙 부족, FreeRTOS 의 assert, 폴트는 바로 리셋한다. 확정 전 앱이면 이전 앱으로 돌아간다.
+- 스택 넘침, 힙 부족, FreeRTOS 의 assert, 폴트는 크래시 덤프를 남기고 바로 리셋한다. 확정 전 앱이면 이전 앱으로 돌아간다.
 
 ## 내 기능 넣기
 
