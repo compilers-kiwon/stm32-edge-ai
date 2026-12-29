@@ -7,6 +7,7 @@ MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로
 - 서명이 맞는 앱만 실행한다(ECDSA P-256).
 - USB 시리얼로 새 앱을 받아 교체한다. Windows 에 드라이버가 필요 없다.
 - 새 앱이 60초 안에 PC 와 통신해 확정되지 않으면 이전 앱으로 돌아간다. 앱이 멈춰도 마찬가지다.
+- 앱이 폴트로 죽으면 레지스터와 RAM 을 남긴다. PC 에서 원인과 호출 경로를 본다.
 - FreeRTOS 로 USB, 숫자 인식, LED 를 태스크로 나눴다. 기능을 더할 때는 태스크를 하나 더한다.
 - 보드 없이 PC 에서 업데이트·되돌리기·전원 차단을 시험한다.
 
@@ -26,6 +27,7 @@ MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로
 ```
 firmware\build.py     부트로더·앱 빌드, 서명, 검사, PC 시험
 firmware\update.py    USB 로 앱 보내기
+firmware\crash.py     USB 로 크래시 덤프 받기
 firmware\boot\        부트로더: boot.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 boot.c, flash_map.c, include\. 공개 키는 pubkey.c
 firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\, FreeRTOS 는 Middlewares\
 firmware\nn.c, nn.h     추론 코드
@@ -107,6 +109,23 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 새 앱이 20초 동안 계속 답해야 확정한다. 그 사이에 멈추거나 리셋되면 확정하지 않고, 보드는 이전 앱으로 돌아간다. 확정한 뒤에 멈추는 앱은 되돌아가지 않는다.
 
 `--no-confirm` 을 붙이면 확정하지 않아 60초 뒤 이전 앱으로 돌아간다. 되돌리기를 시험할 때 쓴다.
+
+## 크래시 덤프
+
+앱이 폴트로 죽으면 레지스터와 RAM 을 리셋해도 남는 RAM 에 복사하고 리셋한다. 다시 뜬 앱이 그것을 플래시에 옮기므로 전원을 꺼도 남는다. FreeRTOS 의 assert, 힙 부족, 스택 넘침도 같다. 확정하지 않은 새 앱이 죽으면 이전 앱으로 돌아간 뒤 이전 앱이 저장한다.
+
+```powershell
+.venv\Scripts\python firmware\crash.py                 # 받아서 원인을 보여 주고, 보드의 덤프를 지운다
+.venv\Scripts\python firmware\crash.py --test fault    # 일부러 죽여 본다: fault, assert, stack, heap
+```
+
+- 결과는 `firmware\out\crash\` 에 `.txt`(요약)와 `.core`(gdb 로 여는 파일)로 남는다. gdb 로 여는 명령은 요약 끝에 있다.
+- 함수 이름과 줄 번호를 보려면 죽은 앱과 같은 빌드의 ELF 가 있어야 한다. `build.py` 가 빌드할 때마다 `firmware\out\elf\` 에 모아 둔다. 보드에 넣은 앱의 ELF 는 지우지 않는다.
+- 덤프는 하나만 남는다. 읽지 않은 덤프가 있으면 그 뒤의 크래시는 저장하지 않는다.
+- 덤프는 56 KB 까지다. INT16 과 FLOAT32 는 추론 버퍼의 뒷부분이 잘린다. FPU 와 주변장치의 레지스터, `malloc` 이 쓰는 힙은 남기지 않는다.
+- 스택이 넘치면 CPU 가 pc 와 lr 을 쓰지 못할 때가 있다. 이때는 호출 경로 대신 스택에 남은 복귀 주소로 함수를 짐작해 보여 준다.
+- `--test` 는 확정한 앱에서만 된다.
+- 멈추기만 한 앱, `Error_Handler`, 워치독 리셋은 덤프를 남기지 않는다.
 
 ## 모델 학습과 대조
 

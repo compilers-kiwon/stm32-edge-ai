@@ -165,6 +165,7 @@ def main():
         assert not verify(broken), f"{t}: 바꾼 이미지가 검사를 통과했다"
         broken.unlink()
         sizes.append(f"app_{t}_signed.bin {len(data):,} B")
+    print(run(sys.executable, "-B", FW / "test/test_crash.py").strip())
     test_update(slot, FW / "app/build/INT8/app.bin")  # 자료형과 상관없는 시험이라 가장 작은 앱으로 한 번만
     print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}\n{', '.join(sizes)} -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
 
