@@ -1,8 +1,8 @@
 """부트로더와 앱을 빌드하고, 앱에 서명하고, 주소·서명·업데이트를 PC 에서 검사한다. 보드에는 아무것도 쓰지 않는다.
 
-    .venv\\Scripts\\python -I firmware\\build.py [버전, 기본 0.1.0]
+    .venv\\Scripts\\python -I firmware\\build.py [버전, 기본 0.1.0] [자료형, 기본 INT8]
 
-앱은 추론 자료형별로 하나씩, 모두 세 개를 만든다.
+자료형은 INT8, INT16, FLOAT32 중 하나다. 앱 하나에 자료형 하나만 들어간다.
 결과: firmware\\out\\boot.bin                -> 0x08000000
       firmware\\out\\app_<자료형>_signed.bin -> 0x08010000 (슬롯 0), 또는 update.py 로 USB 전송
       firmware\\out\\elf\\                     -> crash.py 가 크래시 덤프를 풀 때 쓴다. 빌드마다 쌓인다
@@ -16,7 +16,7 @@ OUT = FW / "out"
 KEY = FW.parent / "keys" / "dev.pem"
 IMGTOOL = str(Path(sys.executable).with_name("imgtool.exe"))
 FLASH, HEADER, SECTOR = 0x08000000, 0x400, 0x2000
-TYPES = "FLOAT32", "INT8", "INT16"
+TYPES = "INT8", "INT16", "FLOAT32"
 
 # CMake, Ninja, GCC 는 CubeIDE 에 든 것을 쓴다
 IDE = r"C:\ST\STM32CubeIDE_2.1.0\STM32CubeIDE\plugins\*externaltools."
@@ -137,7 +137,12 @@ def test_update(slot, app):
 
 
 def main():
-    version = sys.argv[1] if len(sys.argv) > 1 else "0.1.0"
+    args = sys.argv[1:]
+    nn_type = args.pop() if args and args[-1] in TYPES else "INT8"
+    version = args.pop() if args else "0.1.0"
+    if args or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        sys.exit(f"사용법: build.py [버전, 예 0.1.0] [{', '.join(TYPES)} 중 하나]")
+    app = FW / "app/build" / nn_type / "app.bin"
     slot, app_addr = check_layout()
     (OUT / "elf").mkdir(parents=True, exist_ok=True)
     if not KEY.exists():
@@ -146,28 +151,25 @@ def main():
         (FW / "boot/pubkey.c").read_text().split(), "부트로더의 공개 키가 서명 키와 다르다"
 
     with ThreadPoolExecutor() as ex:
-        jobs = {"boot": ex.submit(build_boot), **{t: ex.submit(build_app, t, version) for t in TYPES}}
+        jobs = {"boot": ex.submit(build_boot), nn_type: ex.submit(build_app, nn_type, version)}
     for name, job in jobs.items():
         print(f"{name:8}{job.result()}")
 
     boot = (OUT / "boot.bin").read_bytes()
     assert len(boot) <= slot["SLOT0_OFFSET"]
     check_vectors("boot", boot, FLASH)
-    sizes = []
-    for t in TYPES:
-        signed = OUT / f"app_{t}_signed.bin"
-        sign(FW / "app/build" / t / "app.bin", signed, version, slot["SLOT0_SIZE"])
-        data = signed.read_bytes()
-        check_vectors(t, data[HEADER:], app_addr)
-        assert verify(signed), f"{t}: 서명 검사 실패"
-        broken = OUT / "tampered.bin"  # 1바이트를 바꾸면 검사에서 걸려야 한다
-        tamper(signed, broken)
-        assert not verify(broken), f"{t}: 바꾼 이미지가 검사를 통과했다"
-        broken.unlink()
-        sizes.append(f"app_{t}_signed.bin {len(data):,} B")
+    signed = OUT / f"app_{nn_type}_signed.bin"
+    sign(app, signed, version, slot["SLOT0_SIZE"])
+    data = signed.read_bytes()
+    check_vectors("app", data[HEADER:], app_addr)
+    assert verify(signed), "앱: 서명 검사 실패"
+    broken = OUT / "tampered.bin"  # 1바이트를 바꾸면 검사에서 걸려야 한다
+    tamper(signed, broken)
+    assert not verify(broken), "바꾼 이미지가 검사를 통과했다"
+    broken.unlink()
     print(run(sys.executable, "-B", FW / "test/test_crash.py").strip())
-    test_update(slot, FW / "app/build/INT8/app.bin")  # 자료형과 상관없는 시험이라 가장 작은 앱으로 한 번만
-    print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}\n{', '.join(sizes)} -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
+    test_update(slot, app)
+    print(f"통과({version}). boot.bin {len(boot):,} B -> {FLASH:#010x}\n{signed.name} {len(data):,} B -> {FLASH + slot['SLOT0_OFFSET']:#010x}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 """crash.py 가 덤프를 받아 원인과 자리를 바르게 알려 주는지 가짜 보드로 본다. build.py 가 앱을 빌드한 뒤 돌린다.
-덤프는 INT8 앱의 ELF 에서 주소를 가져와 만든다. 실제 스택을 거슬러 올라가는 것은 보드에서 본다.
+덤프는 마지막에 빌드한 앱의 ELF 에서 주소를 가져와 만든다. 실제 스택을 거슬러 올라가는 것은 보드에서 본다.
 
     .venv\\Scripts\\python -B firmware\\test\\test_crash.py
 """
@@ -10,7 +10,7 @@ sys.modules.update({"serial": types.SimpleNamespace(), "serial.tools": types.Sim
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build, crash  # noqa: E402
 
-elf = max((build.OUT / "elf").glob("INT8_*.elf"), key=lambda p: p.stat().st_mtime)
+elf = max((build.OUT / "elf").glob("*.elf"), key=lambda p: p.stat().st_mtime)
 symbols = {n: int(a, 16) for a, n in re.findall(r"^(\w+) \w (\w+)$", build.run("arm-none-eabi-nm", elf), re.M)}
 udf = [int(a, 16) for a in re.findall(r"^ (\w+):\s+de01", build.run("arm-none-eabi-objdump", "-d", elf), re.M)]
 

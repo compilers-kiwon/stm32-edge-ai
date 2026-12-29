@@ -2,7 +2,7 @@
 
 보드는 ST 의 STEVAL-MKI109D 다. 핀 배치는 [PINMAP.md](PINMAP.md) 에 있다.
 
-MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로젝트는 여기서 시작해 앱에 기능을 얹는다. 지금 앱에는 숫자 손글씨(MNIST) 인식이 들어 있다. 라이브러리 없이 C 로 쓴 추론이고, 빌드할 때 `FLOAT32`, `INT8`, `INT16` 중 하나를 고른다.
+MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로젝트는 여기서 시작해 앱에 기능을 얹는다. 지금 앱에는 숫자 손글씨(MNIST) 인식이 들어 있다. 라이브러리 없이 C 로 쓴 추론이다. 기본은 `INT8` 이고, 빌드할 때 `INT16` 이나 `FLOAT32` 를 고를 수 있다.
 
 - 서명이 맞는 앱만 실행한다(ECDSA P-256).
 - USB 시리얼로 새 앱을 받아 교체한다. Windows 에 드라이버가 필요 없다.
@@ -66,10 +66,11 @@ mkdir keys
 ## 빌드
 
 ```powershell
-.venv\Scripts\python -I firmware\build.py 0.1.0
+.venv\Scripts\python -I firmware\build.py 0.1.0                  # INT8
+.venv\Scripts\python -I firmware\build.py 0.1.0 INT16            # INT16 또는 FLOAT32
 ```
 
-끝에 `통과` 가 나오면 `firmware\out\` 에 `boot.bin` 과 추론 자료형별 앱 세 개(`app_FLOAT32_signed.bin`, `app_INT8_signed.bin`, `app_INT16_signed.bin`)가 있다. 숫자는 앱의 버전이다. 아래 명령의 `INT8` 자리에 쓸 자료형을 적는다.
+끝에 `통과` 가 나오면 `firmware\out\` 에 `boot.bin` 과 앱 `app_INT8_signed.bin` 이 있다. 숫자는 앱의 버전이다. 다른 자료형으로 만들었으면 아래 명령의 `INT8` 자리에 그 자료형을 적는다. `nn.c`, `infer.c`, `model.h` 를 고쳤으면 세 자료형을 하나씩 모두 빌드해 본다.
 
 ## CubeIDE 에서 열기
 

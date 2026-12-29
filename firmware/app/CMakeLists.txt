@@ -71,8 +71,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ../tinyusb/src/portable/st/stm32_fsdev/fsdev_common.c
 )
 
-# Number type of the inference code: -DNN_TYPE=FLOAT32, INT8 or INT16 (nn.h stops the build otherwise).
+# Number type of the inference code: -DNN_TYPE=INT8, INT16 or FLOAT32 (nn.h stops the build otherwise).
 # Only these two files see it, so the names cannot clash with HAL, TinyUSB or MCUboot
+set(NN_TYPE INT8 CACHE STRING "INT8, INT16 or FLOAT32")
 set_source_files_properties(User/infer.c ../nn.c PROPERTIES
     COMPILE_DEFINITIONS "${NN_TYPE}"
     COMPILE_OPTIONS "-Wextra;-Werror;-Wdouble-promotion"
