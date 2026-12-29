@@ -37,7 +37,8 @@ firmware\model.h      학습한 가중치. train.py 가 만든다
 firmware\test\        업데이트와 추론 PC 시험
 firmware\mcuboot\     MCUboot v2.4.0 중 쓰는 폴더만. `swap_offset.c` 의 조건문 하나를 고쳤다("Local change" 주석)
 firmware\tinyusb\     TinyUSB 0.21.0 원본 중 쓰는 폴더만
-train\                모델 학습과 대조
+train\                모델 학습과 대조. 손글씨 폴더는 digits.py 가 읽는다
+ui\                   학습과 판별을 하는 화면. start.cmd 로 연다
 keys\dev.pem          서명용 개인 키. git 에 올리지 않는다
 ```
 
@@ -149,6 +150,26 @@ LOGI("업데이트 시작: %u B", (unsigned)size);
 - 리셋하면 사라진다. 폴트나 assert 로 죽었을 때만 크래시 덤프에 남는다.
 - 포트는 한 프로그램만 열 수 있다. 다른 도구가 도는 동안의 줄은 그 도구가 끝난 뒤에 본다.
 
+## 화면으로 학습하고 판별하기
+
+손글씨 폴더를 골라 모델을 학습하거나, 그림을 보드로 보내 판별한 숫자를 그림과 나란히 본다. 처음 한 번 패키지를 설치한다.
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements.txt -r train\requirements.txt
+```
+
+`start.cmd` 를 두 번 클릭하면 브라우저에 화면이 열린다. 쓰는 동안 실행 창을 켜 둔다. 폴더에는 아래 둘 중 하나가 있으면 되고, 둘 다 있어도 된다.
+
+| 형식 | 폴더에 있을 것 |
+|---|---|
+| MNIST 파일 | `train-images-idx3-ubyte`, `train-labels-idx1-ubyte`, `t10k-images-idx3-ubyte`, `t10k-labels-idx1-ubyte`. `.gz` 도 된다. 받는 법은 아래 "모델 학습과 대조"에 있다 |
+| 그림 | `0` ~ `9` 폴더에 든 PNG, JPG, BMP. 폴더 이름이 정답이다. 폴더에 바로 든 그림은 정답이 없어 판별만 한다 |
+
+- **학습**은 폴더의 그림으로 처음부터 다시 학습해 `firmware\model.h` 를 새로 쓴다. 보드의 모델은 펌웨어를 빌드하고 업데이트해야 바뀐다.
+- 그림으로 학습하려면 숫자마다 10장 이상 있어야 한다. 10장에 1장은 시험용으로 뺀다. 그림이 적으면 정답률이 떨어진다. MNIST 파일을 같은 폴더에 두면 합쳐서 학습한다.
+- **판별**은 지금 보드에 든 모델로 한다. 정답을 알면 맞음과 틀림을 나눠 볼 수 있다.
+- 그림 한 장에 숫자 하나만 있어야 한다. 바탕은 밝아도 어두워도 되지만 고른 것이 좋다. 그림자나 얼룩이 있으면 글씨를 잘못 자를 수 있다.
+
 ## 모델 학습과 대조
 
 저장소에는 학습한 가중치(`firmware\model.h`)만 있고, 그림과 대조용 기준값은 없다. 펌웨어를 빌드하고 쓰는 데는 필요 없다. 대조하거나 다시 학습하려면 먼저 그림을 받는다.
@@ -160,10 +181,12 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 ```
 
 ```powershell
-.venv\Scripts\python -I train\train.py            # 학습. model.h 와 기준값(train\out\ref.npz)을 새로 쓴다
+.venv\Scripts\python -I train\train.py            # 학습. model.h 와 기준값(train\out\ref.npz)을 새로 쓴다. 다른 폴더로 하려면 뒤에 적는다
 .venv\Scripts\python -I train\check.py            # PC 에서 세 자료형을 시험 그림 10,000장으로 대조
 .venv\Scripts\python train\check_board.py INT8    # 보드에 든 앱을 같은 그림으로 대조
 .venv\Scripts\python firmware\test\check_queue.py   # 보드의 요청 큐 시험: 미리 보내기, 도중에 포트 닫기
+.venv\Scripts\python -B train\test_digits.py        # 폴더 읽기와 그림 변환 시험
+.venv\Scripts\python -B ui\test_ui.py               # 화면 서버를 가짜 보드로 시험
 ```
 
 다시 학습하면 `model.h` 가 저장소의 것과 달라질 수 있다. 대조는 방금 학습한 모델과 한다.

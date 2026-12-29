@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>손글씨 학습·판별</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --navy: #14283a; --text: #1b2f42; --soft: #5b6f82; --line: #d9e2ea; --teal: #0b7a6e; --mint: #e3f4f1; --red: #b3303f; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #f2f5f9; color: var(--text); font: 15px/1.6 "Segoe UI", "Malgun Gothic", sans-serif; word-break: keep-all; }
+.page { width: min(1200px, 94%); margin: 0 auto; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.push { margin-left: auto; }
+header { background: var(--navy); color: #fff; }
+header .row { min-height: 64px; }
+header svg { width: 30px; height: 30px; }
+header strong { font-size: 20px; }
+#board::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #e0a03c; }
+#board.ok::before { background: #58d3bd; }
+main { padding: 20px 0 40px; display: grid; gap: 16px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 24px; }
+h2 { font-size: 17px; }
+.soft { color: var(--soft); font-size: 14px; }
+#folder { overflow-wrap: anywhere; }
+button, select { font: inherit; font-weight: 600; color: inherit; background: #fff; border: 1px solid #c6d3de; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+button:hover:not(:disabled) { background: #eef3f7; }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--teal); border-color: var(--teal); color: #fff; padding-inline: 22px; }
+button.main:hover:not(:disabled) { background: #086358; }
+:focus-visible { outline: 3px solid #6aa5f2; outline-offset: 2px; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; padding: 0; overflow: hidden; }
+.modes button { border: 0; border-radius: 0; padding: 13px; color: var(--soft); font-size: 16px; }
+.modes button:focus-visible { outline-offset: -3px; }
+.modes [aria-pressed=true], #stats [aria-pressed=true] { background: var(--mint); color: var(--teal); box-shadow: inset 0 -3px var(--teal); }
+.panel { display: grid; gap: 12px; }
+progress { width: 100%; height: 10px; accent-color: var(--teal); }
+pre, code { font: 13px/1.6 Consolas, "Malgun Gothic", monospace; }
+pre { margin: 10px 0 0; padding: 12px; border-radius: 8px; background: var(--navy); color: #eaf3fa; white-space: pre-wrap; overflow-wrap: anywhere; }
+#error { background: #fdeeee; border-color: #f0c9cd; color: var(--red); overflow-wrap: anywhere; }
+.scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.scores div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+.scores b { display: block; font-size: 24px; }
+#stats { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; overflow: hidden; }
+#stats button { border: 0; border-radius: 0; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; color: var(--soft); }
+#stats b { font-size: 23px; color: var(--text); }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
+#grid li { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+#grid li.wrong { border-color: var(--red); background: #fff6f6; }
+#grid .pair { display: flex; align-items: center; justify-content: space-between; }
+#grid canvas { width: 76px; height: 76px; border-radius: 6px; image-rendering: pixelated; background: #000; }
+#grid b { width: 48px; text-align: center; font-size: 42px; line-height: 1; }
+#grid .wrong b, #grid .wrong em { color: var(--red); }
+#grid em { font-style: normal; font-weight: 600; }
+#grid small { display: flex; justify-content: space-between; gap: 6px; margin-top: 6px; color: var(--soft); }
+#grid small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog { width: min(92vw, 480px); border: 0; border-radius: 14px; padding: 26px; color: inherit; }
+dialog::backdrop { background: #14283a80; }
+dialog p { margin: 12px 0; }
+@media (max-width: 640px) { .scores { grid-template-columns: 1fr; } #stats button { padding: 10px; } }
+</style>
+</head>
+<body>
+<header><div class="page row">
+  <svg viewBox="0 0 10 10" aria-hidden="true"><path fill="#58d3bd" d="M2 1h6v2H2zM6 3h2v2H6zM5 5h2v2H5zM4 7h2v2H4z"/></svg>
+  <strong>손글씨 학습·판별</strong><span id="board" class="push" role="status">보드 확인 중</span>
+</div></header>
+<main class="page">
+  <h1>손글씨 폴더</h1>
+  <section class="card row">
+    <div><div id="folder"></div><div id="sets" class="soft"></div></div>
+    <button id="choose" class="push">폴더 선택</button><button id="refresh">다시 읽기</button>
+  </section>
+  <p id="error" class="card" role="alert" hidden></p>
+
+  <section id="empty" class="card panel" hidden>
+    <h2>이 폴더에 손글씨가 없습니다</h2>
+    <p>아래 둘 중 하나가 들어 있는 폴더를 골라 주세요. 둘 다 있어도 됩니다.</p>
+    <p><b>MNIST 파일</b> <code>train-images-idx3-ubyte</code>, <code>train-labels-idx1-ubyte</code>, <code>t10k-…</code> (<code>.gz</code> 도 됩니다)</p>
+    <p><b>그림</b> <code>0</code> ~ <code>9</code> 폴더에 든 PNG, JPG, BMP. 폴더 이름이 정답입니다. 폴더에 바로 든 그림은 판별만 할 수 있습니다.</p>
+  </section>
+
+  <div id="work" class="panel" hidden>
+    <nav class="card modes" aria-label="할 일">
+      <button data-mode="train">학습</button><button data-mode="judge">판별</button>
+    </nav>
+    <section id="train" class="card row">
+      <p class="soft">이 폴더의 그림으로 처음부터 다시 학습해 <code>firmware\model.h</code> 를 새로 씁니다.</p>
+      <button id="startTrain" class="main push">학습 시작</button>
+    </section>
+    <section id="judge" class="card row">
+      <label>그림 <select id="set"></select></label>
+      <label>장수 <select id="count"></select></label>
+      <span class="soft">지금 보드에 들어 있는 모델로 판별합니다.</span>
+      <button id="startJudge" class="main push">판별 시작</button>
+    </section>
+  </div>
+
+  <section id="activity" class="card" hidden>
+    <div class="row"><h2 id="title" role="status"></h2><span id="amount" class="soft push"></span></div>
+    <progress id="bar"></progress>
+    <details id="logBox"><summary class="soft">자세히</summary><pre id="log"></pre></details>
+  </section>
+
+  <section id="trained" class="card panel" hidden>
+    <h2>시험용 그림의 정답률</h2>
+    <div id="scores" class="scores"></div>
+    <p>새 모델을 <code id="model"></code> 에 썼습니다. <b>보드에는 아직 이전 모델이 들어 있습니다.</b> 펌웨어를 빌드하고 업데이트하면 바뀝니다.</p>
+    <pre>.venv\Scripts\python -I firmware\build.py &lt;새 버전&gt;
+.venv\Scripts\python firmware\update.py firmware\out\app_INT8_signed.bin</pre>
+  </section>
+
+  <div id="judged" class="panel" hidden>
+    <nav id="stats" class="card" aria-label="결과 거르기">
+      <button data-filter="all">전체<b></b></button><button data-filter="right">맞음<b></b></button><button data-filter="wrong">틀림<b></b></button>
+    </nav>
+    <p id="unknown" class="soft" hidden></p>
+    <ul id="grid"></ul>
+    <div id="pager" class="row"><button id="prev">이전</button><span id="where"></span><button id="next">다음</button></div>
+  </div>
+</main>
+<dialog id="confirm"><form method="dialog">
+  <h2>학습을 시작할까요?</h2>
+  <p id="using"></p>
+  <p><code>firmware\model.h</code> 와 대조용 <code>train\out\ref.npz</code> 를 새로 씁니다. 그림이 적으면 정답률이 떨어집니다.</p>
+  <div class="row"><button value="no" class="push">취소</button><button value="yes" class="main">학습 시작</button></div>
+</form></dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const PER_PAGE = 100;
+const SET_NAMES = {t10k: 'MNIST 시험용', train: 'MNIST 학습용', '그림': '그림 파일'};
+const num = n => n.toLocaleString('ko-KR');
+let sets = {}, mode = 'judge', job = {id: 0, running: false}, items = [], pixels = null, filter = 'all', page = 0, busy = false;
+
+async function call(path, body = {}) {
+  let r;
+  try { r = await fetch(path, {method: 'POST', headers: {'X-UI': '1'}, body: JSON.stringify(body)}); }
+  catch { throw new Error('실행 창과 연결이 끊겼습니다. start.cmd 를 다시 실행해 주세요.'); }
+  if (!r.ok) throw new Error((await r.json()).error);
+  return path === '/pixels' ? new Uint8Array(await r.arrayBuffer()) : r.json();
+}
+function fail(text) { $('error').hidden = !text; $('error').textContent = text || ''; }
+
+/* 버튼 하나의 일. 끝날 때까지 다른 버튼을 막는다 */
+async function act(work) {
+  busy = true; fail(); controls();
+  try { await work(); } catch (e) { fail(e.message); }
+  busy = false; controls();
+}
+function controls() {
+  const locked = busy || job.running;
+  for (const id of ['choose', 'refresh', 'startTrain', 'startJudge', 'set', 'count']) $(id).disabled = locked;
+}
+
+function showFolder(d) {
+  sets = d.sets;
+  const names = Object.keys(sets), before = $('set').value;
+  $('folder').textContent = d.folder;
+  $('model').textContent = d.model;
+  $('sets').textContent = names.map(n => `${SET_NAMES[n]} ${num(sets[n])}장`).join(' · ');
+  $('board').textContent = d.board.ok ? `보드 ${d.board.text}` : '보드 연결 안 됨';
+  $('board').title = d.board.text;
+  $('board').className = d.board.ok ? 'push ok' : 'push';
+  $('empty').hidden = names.length > 0;
+  $('work').hidden = !names.length;
+  $('set').replaceChildren(...names.map(n => new Option(SET_NAMES[n], n, false, n === before)));
+  showCounts(); showMode();
+}
+function showCounts() {
+  const all = sets[$('set').value] || 0, before = $('count').value;
+  $('count').replaceChildren(...[100, 1000].filter(n => n < all).map(n => new Option(`앞에서 ${num(n)}장`, n, false, String(n) === before)),
+    new Option(`전체 ${num(all)}장`, all, false, String(all) === before));
+}
+function showMode() {
+  for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  $('train').hidden = mode !== 'train';
+  $('judge').hidden = mode !== 'judge';
+  const mine = job.kind === mode;
+  $('activity').hidden = !mine;
+  $('trained').hidden = !(mine && mode === 'train' && !job.running && !job.error);
+  $('judged').hidden = !(mine && mode === 'judge' && items.length);
+}
+
+function showJob() {
+  const word = job.kind === 'train' ? '학습' : '판별';
+  $('title').textContent = word + (job.running ? ' 중' : job.error ? '을 끝내지 못했습니다' : ' 완료');
+  $('amount').textContent = !job.total ? '' : job.kind === 'train' ? `${job.done} / ${job.total}회 반복` : `${num(job.done)} / ${num(job.total)}장`;
+  $('bar').hidden = !job.running;
+  /* 학습은 반복을 다 돈 뒤에도 변환과 시험이 남아 있다 */
+  if (job.total && job.done < job.total) { $('bar').max = job.total; $('bar').value = job.done; } else $('bar').removeAttribute('value');
+  $('logBox').hidden = !job.log.length;
+  $('log').textContent = job.log.join('\n');
+  if (!job.running) fail(job.error);
+  if (job.kind === 'train') {
+    const found = job.log.map(s => s.match(/^(\w+)\s+정답률 ([\d.]+) %/)).filter(Boolean);
+    $('scores').replaceChildren(...found.map(m => {
+      const box = document.createElement('div'), value = document.createElement('b');
+      value.textContent = m[2] + ' %';
+      box.append(m[1], value);
+      return box;
+    }));
+  } else showResults();
+  showMode(); controls();
+}
+
+const KEEP = {all: () => true, right: i => i[1] === i[2], wrong: i => i[1] >= 0 && i[1] !== i[2]};
+function showResults() {
+  const none = items.filter(i => i[1] < 0).length;
+  for (const b of $('stats').children) {
+    b.lastChild.textContent = num(items.filter(KEEP[b.dataset.filter]).length);
+    b.setAttribute('aria-pressed', b.dataset.filter === filter);
+  }
+  $('unknown').hidden = !none;
+  $('unknown').textContent = `정답이 없는 그림 ${num(none)}장은 맞음과 틀림에 세지 않습니다.`;
+  const shown = items.map((item, at) => ({item, at})).filter(s => KEEP[filter](s.item));
+  const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
+  page = Math.min(page, pages - 1);
+  $('grid').replaceChildren(...shown.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(tile));
+  $('pager').hidden = pages < 2;
+  $('where').textContent = `${page + 1} / ${pages}쪽`;
+  $('prev').disabled = page === 0;
+  $('next').disabled = page === pages - 1;
+}
+function tile({item: [name, label, digit], at}) {
+  const li = document.createElement('li'), pair = document.createElement('div'), canvas = document.createElement('canvas'),
+    answer = document.createElement('b'), foot = document.createElement('small'), title = document.createElement('span'), wrong = label >= 0 && label !== digit;
+  canvas.width = canvas.height = 28;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', `${name} 그림`);
+  const c = canvas.getContext('2d'), image = c.createImageData(28, 28);
+  for (let i = 0; i < 784; i++) image.data.set([pixels[at * 784 + i], pixels[at * 784 + i], pixels[at * 784 + i], 255], i * 4);
+  c.putImageData(image, 0, 0);
+  answer.textContent = digit;
+  title.textContent = title.title = name;
+  foot.append(title);
+  if (wrong) {
+    const right = document.createElement('em');
+    right.textContent = `정답 ${label}`;
+    foot.append(right);
+    li.className = 'wrong';
+  }
+  pair.className = 'pair';
+  pair.append(canvas, answer);
+  li.append(pair, foot);
+  return li;
+}
+
+/* 작업이 끝날 때까지 새 결과만 받아 붙인다 */
+async function follow(first) {
+  job = first;
+  items = []; pixels = null; filter = 'all'; page = 0;
+  if (job.id) mode = job.kind;
+  for (;;) {
+    items.push(...job.items);
+    if (items.length && !pixels) pixels = await call('/pixels');
+    showJob();
+    if (!job.running) return;
+    await new Promise(done => setTimeout(done, 400));
+    job = await call('/status', {from: items.length});
+  }
+}
+const run = body => act(async () => {
+  await follow(await call('/start', body));
+  const error = job.error;
+  showFolder(await call('/scan'));
+  fail(error);
+});
+
+$('choose').onclick = () => act(async () => showFolder(await call('/choose')));
+$('refresh').onclick = () => act(async () => showFolder(await call('/scan')));
+$('set').onchange = showCounts;
+$('startJudge').onclick = () => run({kind: 'judge', set: $('set').value, count: Number($('count').value)});
+$('startTrain').onclick = () => { $('using').textContent = $('sets').textContent; $('confirm').returnValue = ''; $('confirm').showModal(); };
+$('confirm').onclose = () => { if ($('confirm').returnValue === 'yes') run({kind: 'train'}); };
+$('prev').onclick = () => { page--; showResults(); };
+$('next').onclick = () => { page++; showResults(); };
+$('stats').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.filter; page = 0; showResults(); } };
+for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => { mode = b.dataset.mode; showMode(); };
+
+act(async () => {
+  showFolder(await call('/scan'));
+  const now = await call('/status');
+  if (now.id) await follow(now);  /* 새로 고침해도 하던 작업과 마지막 결과를 이어서 보인다 */
+});
+</script>
+</body>
+</html>
