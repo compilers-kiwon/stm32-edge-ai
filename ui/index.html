@@ -10,7 +10,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: #f2f5f9; color: var(--text); font: 15px/1.6 "Segoe UI", "Malgun Gothic", sans-serif; word-break: keep-all; }
-.page { width: min(1200px, 94%); margin: 0 auto; }
+.page { width: min(1560px, 94%); margin: 0 auto; }
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .push { margin-left: auto; }
 header { background: var(--navy); color: #fff; }
@@ -19,7 +19,8 @@ header svg { width: 30px; height: 30px; }
 header strong { font-size: 20px; }
 #board::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #e0a03c; }
 #board.ok::before { background: #58d3bd; }
-main { padding: 20px 0 40px; display: grid; gap: 16px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
+main { padding: 20px 0 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 24px; }
@@ -57,9 +58,23 @@ pre { margin: 10px 0 0; padding: 12px; border-radius: 8px; background: var(--nav
 #grid em { font-style: normal; font-weight: 600; white-space: nowrap; }
 #grid small { display: flex; justify-content: space-between; gap: 6px; margin-top: 6px; color: var(--soft); }
 #grid small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#side { position: sticky; top: 20px; height: calc(100vh - 104px); margin: 20px 0; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+#side .row { padding: 12px 16px; border-bottom: 1px solid var(--line); gap: 8px; }
+#side button { padding: 4px 10px; font-size: 14px; }
+#source [aria-pressed=true] { background: var(--mint); border-color: var(--teal); color: var(--teal); }
+#lines { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 8px 16px; font-size: 13px; }
+#lines:focus-visible { outline-offset: -3px; }
+#lines li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+#lines b { color: var(--teal); }
+#lines .보드 b { color: #2f5fb3; }
+#lines span { white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#lines .W span { color: #8a5a00; }
+#lines .E span { color: var(--red); font-weight: 600; }
+#lines[data-source=PC] .보드, #lines[data-source=보드] .PC { display: none; }
 dialog { width: min(92vw, 480px); border: 0; border-radius: 14px; padding: 26px; color: inherit; }
 dialog::backdrop { background: #14283a80; }
 dialog p { margin: 12px 0; }
+@media (max-width: 1050px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 0; } #side { position: static; height: 420px; margin: 0 0 40px; } main { padding-bottom: 20px; } }
 @media (max-width: 640px) { .scores { grid-template-columns: 1fr; } #stats button { padding: 10px; } }
 </style>
 </head>
@@ -68,7 +83,8 @@ dialog p { margin: 12px 0; }
   <svg viewBox="0 0 10 10" aria-hidden="true"><path fill="#58d3bd" d="M2 1h6v2H2zM6 3h2v2H6zM5 5h2v2H5zM4 7h2v2H4z"/></svg>
   <strong>손글씨 학습·판별</strong><span id="board" class="push" role="status">보드 확인 중</span>
 </div></header>
-<main class="page">
+<div class="page columns">
+<main>
   <h1>손글씨 폴더</h1>
   <section class="card row">
     <div><div id="folder"></div><div id="sets" class="soft"></div></div>
@@ -102,13 +118,12 @@ dialog p { margin: 12px 0; }
   <section id="activity" class="card" hidden>
     <div class="row"><h2 id="title" role="status"></h2><span id="amount" class="soft push"></span></div>
     <progress id="bar"></progress>
-    <details id="logBox"><summary class="soft">자세히</summary><pre id="log"></pre></details>
   </section>
 
   <section id="trained" class="card panel" hidden>
     <h2>시험용 그림의 정답률</h2>
     <div id="scores" class="scores"></div>
-    <p>새 모델을 <code id="model"></code> 에 썼습니다. <b>보드에는 아직 이전 모델이 들어 있습니다.</b> 펌웨어를 빌드하고 업데이트하면 바뀝니다.</p>
+    <p>새 모델을 <code id="model"></code> 에 썼습니다. <b>보드에는 아직 이전 모델이 들어 있습니다.</b> 펌웨어를 빌드하고 업데이트하면 바뀝니다. 업데이트하기 전에 로그 칸의 <b>포트 놓기</b>를 눌러 주세요.</p>
     <pre>.venv\Scripts\python -I firmware\build.py &lt;새 버전&gt;
 .venv\Scripts\python firmware\update.py firmware\out\app_INT8_signed.bin</pre>
   </section>
@@ -122,6 +137,13 @@ dialog p { margin: 12px 0; }
     <div id="pager" class="row"><button id="prev">이전</button><span id="where"></span><button id="next">다음</button></div>
   </div>
 </main>
+<aside id="side" class="card" aria-label="로그">
+  <div class="row"><h2>로그</h2>
+    <span id="source" role="group" aria-label="로그 거르기"><button data-source="all">전체</button> <button data-source="PC">PC</button> <button data-source="보드">보드</button></span>
+    <button id="port" class="push" title="update.py 같은 다른 도구를 쓰려면 포트를 놓아야 합니다">포트 놓기</button></div>
+  <ol id="lines" role="log" tabindex="0" data-source="all"></ol>
+</aside>
+</div>
 <dialog id="confirm"><form method="dialog">
   <h2>학습을 시작할까요?</h2>
   <p id="using"></p>
@@ -154,6 +176,7 @@ async function act(work) {
 function controls() {
   const locked = busy || job.running;
   for (const id of ['choose', 'refresh', 'startTrain', 'startJudge', 'set', 'count']) $(id).disabled = locked;
+  $('port').disabled = job.running && job.kind === 'judge';
 }
 
 function showFolder(d) {
@@ -162,9 +185,6 @@ function showFolder(d) {
   $('folder').textContent = d.folder;
   $('model').textContent = d.model;
   $('sets').textContent = names.map(n => `${SET_NAMES[n]} ${num(sets[n])}장`).join(' · ');
-  $('board').textContent = d.board.ok ? `보드 ${d.board.text}` : '보드 연결 안 됨';
-  $('board').title = d.board.text;
-  $('board').className = d.board.ok ? 'push ok' : 'push';
   $('empty').hidden = names.length > 0;
   $('work').hidden = !names.length;
   $('set').replaceChildren(...names.map(n => new Option(SET_NAMES[n], n, false, n === before)));
@@ -192,8 +212,6 @@ function showJob() {
   $('bar').hidden = !job.running;
   /* 학습은 반복을 다 돈 뒤에도 변환과 시험이 남아 있다 */
   if (job.total && job.done < job.total) { $('bar').max = job.total; $('bar').value = job.done; } else $('bar').removeAttribute('value');
-  $('logBox').hidden = !job.log.length;
-  $('log').textContent = job.log.join('\n');
   if (!job.running) fail(job.error);
   if (job.kind === 'train') {
     const found = job.log.map(s => s.match(/^(\w+)\s+정답률 ([\d.]+) %/)).filter(Boolean);
@@ -270,6 +288,45 @@ const run = body => act(async () => {
   fail(error);
 });
 
+/* 로그. 작업과 상관없이 0.5초마다 새 줄과 보드의 상태를 받는다 */
+let next = 0, hold = true, lost = false;
+function showLog(d) {
+  hold = d.board.hold;
+  $('board').textContent = d.board.ok ? `보드 ${d.board.text}` : hold ? '보드 연결 안 됨' : '포트를 놓음';
+  $('board').title = d.board.text;
+  $('board').className = d.board.ok ? 'push ok' : 'push';
+  $('port').textContent = hold ? '포트 놓기' : '다시 연결';
+  if (!d.lines.length) return;
+  next = d.lines[d.lines.length - 1][0] + 1;
+  const box = $('lines'), end = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  box.append(...d.lines.map(row));
+  while (box.children.length > 2000) box.firstChild.remove();
+  if (end) box.scrollTop = box.scrollHeight;
+}
+/* 보드의 줄은 보드가 보낸 그대로 두고, PC 의 줄에만 시각을 붙인다 */
+function row([, at, source, level, text]) {
+  const li = document.createElement('li'), from = document.createElement('b'), say = document.createElement('span');
+  from.textContent = source;
+  say.textContent = source === 'PC' ? `${new Date(at).toTimeString().slice(0, 8)} ${text}` : text;
+  li.className = `${source} ${level}`;
+  li.append(from, say);
+  return li;
+}
+async function watch() {
+  for (;;) {
+    try {
+      showLog(await call('/log', {from: next}));
+      if (lost) { lost = false; fail(); }
+    } catch (e) { if (!lost) { lost = true; fail(e.message); } }
+    await new Promise(done => setTimeout(done, 500));
+  }
+}
+function showSource(name) {
+  $('lines').dataset.source = name;
+  $('lines').scrollTop = $('lines').scrollHeight;
+  for (const b of document.querySelectorAll('button[data-source]')) b.setAttribute('aria-pressed', b.dataset.source === name);
+}
+
 $('choose').onclick = () => act(async () => showFolder(await call('/choose')));
 $('refresh').onclick = () => act(async () => showFolder(await call('/scan')));
 $('set').onchange = showCounts;
@@ -279,6 +336,11 @@ $('confirm').onclose = () => { if ($('confirm').returnValue === 'yes') run({kind
 $('prev').onclick = () => { page--; showResults(); };
 $('next').onclick = () => { page++; showResults(); };
 $('stats').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.filter; page = 0; showResults(); } };
+$('port').onclick = async () => { try { await call('/port', {hold: !hold}); } catch (e) { fail(e.message); } };
+$('source').onclick = e => { const b = e.target.closest('button'); if (b) showSource(b.dataset.source); };
+showSource('all'); watch();
+/* 탭이 닫힌다고 알린다. 보는 탭이 없으면 서버가 포트를 놓는다. keepalive 라 탭이 사라져도 간다 */
+addEventListener('pagehide', () => fetch('/bye', {method: 'POST', headers: {'X-UI': '1'}, body: '{}', keepalive: true}));
 for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => { mode = b.dataset.mode; showMode(); };
 
 act(async () => {
