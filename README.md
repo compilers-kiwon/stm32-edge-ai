@@ -99,8 +99,10 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 
 ```powershell
 .venv\Scripts\python firmware\update.py                               # 지금 앱의 버전
-.venv\Scripts\python firmware\update.py firmware\out\app_INT8_signed.bin   # 보내고, 새 앱이 뜨면 확정
+.venv\Scripts\python firmware\update.py firmware\out\app_INT8_signed.bin   # 보내고, 20초 지켜본 뒤 확정
 ```
+
+새 앱이 20초 동안 계속 답해야 확정한다. 그 사이에 멈추거나 리셋되면 확정하지 않고, 보드는 이전 앱으로 돌아간다. 확정한 뒤에 멈추는 앱은 되돌아가지 않는다.
 
 `--no-confirm` 을 붙이면 확정하지 않아 60초 뒤 이전 앱으로 돌아간다. 되돌리기를 시험할 때 쓴다.
 
