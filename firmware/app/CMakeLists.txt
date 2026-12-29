@@ -31,9 +31,10 @@ message("Build type: " ${CMAKE_BUILD_TYPE})
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
-# Keep this PC's paths out of assert() messages, so every checkout builds the same image
+# Keep this PC's paths out of assert() messages and debug info (the build ID covers both), so every checkout builds the same image
 get_filename_component(FW ${CMAKE_SOURCE_DIR}/.. ABSOLUTE)
-add_compile_options(-fmacro-prefix-map=${FW}=.)
+get_filename_component(TOOLS ${CMAKE_C_COMPILER} DIRECTORY)
+add_compile_options(-ffile-prefix-map=${FW}=. -ffile-prefix-map=${TOOLS}=tools -gno-record-gcc-switches)
 
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME})
@@ -92,6 +93,9 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
 )
+
+# User/crash.c puts the build ID in the dump, crash.py finds the ELF with it
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -Wl,--build-id=sha1)
 
 # Remove wrong libob.a library dependency when using cpp files
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)

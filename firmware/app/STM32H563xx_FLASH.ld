@@ -86,6 +86,14 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
+  /* 같은 빌드의 ELF 를 찾는 번호. 크래시 덤프에 넣는다(User/crash.c) */
+  .note.gnu.build-id :
+  {
+    _build_id = .;
+    KEEP(*(.note.gnu.build-id))
+    . = ALIGN(4);
+  } >FLASH
+
   .ARM.extab (READONLY) : /* The READONLY keyword is only supported in GCC11 and later, remove it if using GCC10 or earlier. */
   {
     . = ALIGN(4);

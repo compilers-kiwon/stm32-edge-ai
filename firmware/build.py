@@ -5,8 +5,9 @@
 앱은 추론 자료형별로 하나씩, 모두 세 개를 만든다.
 결과: firmware\\out\\boot.bin                -> 0x08000000
       firmware\\out\\app_<자료형>_signed.bin -> 0x08010000 (슬롯 0), 또는 update.py 로 USB 전송
+      firmware\\out\\elf\\                     -> crash.py 가 크래시 덤프를 풀 때 쓴다. 빌드마다 쌓인다
 """
-import glob, os, re, struct, subprocess, sys
+import glob, os, re, shutil, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -81,7 +82,7 @@ def build_boot():
     return build(d, d / "boot.elf", OUT / "boot.bin")
 
 
-def build_app(nn_type):
+def build_app(nn_type, version):
     d = FW / "app/build" / nn_type
     run("cmake", "-S", FW / "app", "-B", d, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DNN_TYPE={nn_type}",
         f"-DCMAKE_TOOLCHAIN_FILE={(FW / 'app/cmake/gcc-arm-none-eabi.cmake').as_posix()}")
@@ -90,6 +91,8 @@ def build_app(nn_type):
     # HAL 시간(TIM6)과 FreeRTOS 의 핸들러는 약한(W) 기본 함수가 있어, 파일이 빠져도 링크가 된다
     for f in "nn_run", "HAL_InitTick", "SysTick_Handler", "SVC_Handler", "PendSV_Handler":
         assert re.search(rf" T {f}$", names, re.M), f"{nn_type}: {f} 가 빠졌다"
+    build_id = re.search(r"Build ID: (\w+)", run("arm-none-eabi-readelf", "-n", d / "app.elf"))[1]
+    shutil.copy(d / "app.elf", OUT / "elf" / f"{nn_type}_{version}_{build_id}.elf")
     return size
 
 
@@ -133,14 +136,14 @@ def test_update(slot, app):
 def main():
     version = sys.argv[1] if len(sys.argv) > 1 else "0.1.0"
     slot, app_addr = check_layout()
-    OUT.mkdir(exist_ok=True)
+    (OUT / "elf").mkdir(parents=True, exist_ok=True)
     if not KEY.exists():
         sys.exit(f"서명 키가 없습니다: {KEY}\nREADME 의 '서명 키 만들기' 를 먼저 하세요.")
     assert run(IMGTOOL, "getpub", "-k", KEY, "-e", "lang-c").split() == \
         (FW / "boot/pubkey.c").read_text().split(), "부트로더의 공개 키가 서명 키와 다르다"
 
     with ThreadPoolExecutor() as ex:
-        jobs = {"boot": ex.submit(build_boot), **{t: ex.submit(build_app, t) for t in TYPES}}
+        jobs = {"boot": ex.submit(build_boot), **{t: ex.submit(build_app, t, version) for t in TYPES}}
     for name, job in jobs.items():
         print(f"{name:8}{job.result()}")
 
