@@ -148,4 +148,6 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 | `firmware\tinyusb\` | MIT, Copyright (c) 2012-2026 hathach |
 | `firmware\app\Drivers\CMSIS\`, `firmware\boot\Drivers\CMSIS\` | Apache-2.0 |
 | `firmware\app\Drivers\STM32H5xx_HAL_Driver\`, `firmware\boot\Drivers\STM32H5xx_HAL_Driver\` | BSD-3-Clause |
-| CubeMX 가 만든 `Core\`, 링커 스크립트, 시작 코드 | STMicroelectronics. 파일 머리말의 조건 |
+| `firmware\app\Middlewares\Third_Party\FreeRTOS\`, `firmware\app\Core\Inc\FreeRTOSConfig.h` | MIT, Copyright (C) Amazon.com, Inc. |
+| `firmware\app\Middlewares\Third_Party\FreeRTOS\Source\CMSIS_RTOS_V2\`, `firmware\app\Middlewares\Third_Party\CMSIS\` | Apache-2.0 |
+| CubeMX 가 만든 나머지 `Core\`, 링커 스크립트, 시작 코드 | STMicroelectronics. 파일 머리말의 조건 |
