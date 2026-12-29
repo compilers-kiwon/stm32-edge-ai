@@ -121,6 +121,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 .venv\Scripts\python -I train\train.py            # 학습. model.h 와 기준값(train\out\ref.npz)을 새로 쓴다
 .venv\Scripts\python -I train\check.py            # PC 에서 세 자료형을 시험 그림 10,000장으로 대조
 .venv\Scripts\python train\check_board.py INT8    # 보드에 든 앱을 같은 그림으로 대조
+.venv\Scripts\python firmware\test\check_queue.py   # 보드의 요청 큐 시험: 미리 보내기, 도중에 포트 닫기
 ```
 
 다시 학습하면 `model.h` 가 저장소의 것과 달라질 수 있다. 대조는 방금 학습한 모델과 한다.
