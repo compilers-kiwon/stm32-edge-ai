@@ -118,8 +118,8 @@ bool io_read(void *dst, uint32_t len)
     return n == len;
 }
 static int listening, lines; /* 로그를 요청했는가, 받은 줄 수 */
-static msg_log_t line;       /* 마지막에 받은 줄 */
-static char text[97];
+static msg_log_t line;       /* 마지막에 받은 줄. "rx " 로 시작하는 줄(받은 메시지)은 rx 에 따로 잇는다 */
+static char text[97], rx[256];
 static uint32_t room = 1 << 30, woken;
 /* 답을 글자로 바꿔 replies 에 잇는다 */
 static uint8_t replied; /* 마지막 답의 종류 */
@@ -132,13 +132,22 @@ void io_send(uint8_t type, const void *value, uint32_t len)
     const uint8_t *p = value;
     char *s = replies + strlen(replies);
     if (type == MSG_LOG_LINE) {
-        uint16_t seq = line.seq + 1;
-        CHECK(listening && len >= sizeof line && len < sizeof line + sizeof text && 3 + len <= room);
+        static uint16_t seq;
+        msg_log_t h;
+        uint32_t n = len - sizeof h;
+        CHECK(listening && len >= sizeof h && n < sizeof text && 3 + len <= room);
         room -= 3 + len;
-        memcpy(&line, p, sizeof line);
-        CHECK(lines++ == 0 || line.seq == seq);
-        memcpy(text, p + sizeof line, len - sizeof line);
-        text[len - sizeof line] = 0;
+        memcpy(&h, p, sizeof h);
+        CHECK(lines++ == 0 || h.seq == seq);
+        seq = h.seq + 1;
+        if (n > 3 && !memcmp(p + sizeof h, "rx ", 3)) {
+            if (strlen(rx) + n + 2 > sizeof rx) rx[0] = 0;
+            sprintf(rx + strlen(rx), "%.*s|", (int)n - 3, p + sizeof h + 3);
+            return;
+        }
+        line = h;
+        memcpy(text, p + sizeof h, n);
+        text[n] = 0;
         return;
     }
     CHECK(type & MSG_REPLY && len >= 1);
@@ -262,6 +271,21 @@ static void test_log(void)
     LOGI("셋");
     receive("", 0);
     CHECK(woken == 0 && !strcmp(last_log(), "셋") && lines > 30);
+
+    /* 받은 메시지는 종류가 바뀔 때만 적는다. 포트를 닫았다가 열면 같은 종류도 다시 적는다 */
+    static const uint8_t image[4], bad[2];
+    info();
+    info();
+    request(MSG_IMAGE, image, sizeof image);
+    request(MSG_IMAGE, image, sizeof image);
+    request(0x77, bad, sizeof bad);
+    log_stop();
+    request(0x77, bad, sizeof bad);
+    rx[0] = 0;
+    last_log();
+    const char *end = "|INFO|IMAGE|0x77|0x77|LOG|";
+    CHECK(strlen(rx) > strlen(end) && !strcmp(rx + strlen(rx) - strlen(end), end));
+    passed = 0;
     now = 0;
     printf("로그 PC 시험 통과\n");
 }
@@ -488,6 +512,8 @@ int main(int argc, char **argv)
     test_crash();
     factory();
     CHECK(boots("OK 0.1.0 confirmed|"));
+    task_alive(ALIVE_INFER);
+    CHECK(now == 0 && !strcmp(last_log(), "inferTask started")); /* 켜자마자(0 ms) 시작한 태스크도 적는다 */
     test_log();
 
     /* 업데이트에 쓰지 않는 메시지만 앱으로 넘긴다 */
@@ -527,12 +553,12 @@ int main(int argc, char **argv)
     task_alive(ALIVE_INFER); /* LED 는 부른 적이 없다 */
     CHECK(!strcmp(info(), "OK 0.2.0 unconfirmed stalled|"));
     long before = ops;
-    CHECK(strstr(last_log(), "task 1 stalled")); /* 멈춤은 한 번만 적는다 */
+    CHECK(strstr(last_log(), "ledTask stalled")); /* 멈춤은 한 번만 적는다 */
     CHECK(!strcmp(confirm(), "ERR stalled|") && ops == before); /* 플래시에 쓰지 않는다 */
     CHECK(!strcmp(last_log(), "confirm failed: ST_6"));
     task_alive(ALIVE_LED);
     CHECK(!strcmp(info(), "OK 0.2.0 unconfirmed|"));
-    CHECK(!strcmp(last_log(), "task 1 running again"));
+    CHECK(!strcmp(last_log(), "ledTask running again"));
     CHECK(!strcmp(confirm(), "OK|"));
     CHECK(!strcmp(last_log(), "confirmed"));
     receive("", 0);

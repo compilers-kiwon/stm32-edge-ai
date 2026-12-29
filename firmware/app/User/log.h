@@ -15,9 +15,10 @@
 #define LOGE(...) log_put('E', __VA_ARGS__)
 __attribute__((format(printf, 2, 3))) void log_put(char level, const char *fmt, ...);
 
-void log_boot(void); /* 버전과 리셋 원인을 적는다. 켜질 때 한 번 부른다 */
+void log_boot(void); /* 버전, 자료형, 확정 여부, 리셋 원인을 적는다. 켜질 때 한 번 부른다 */
 
 /* 아래는 USB 태스크에서만 부른다 */
+void log_rx(uint8_t type);      /* 받은 메시지의 종류를 적는다. 같은 종류가 이어지면 첫 번째만 적는다 */
 bool log_command(uint8_t type); /* MSG_LOG 가 아니면 false */
 void log_send(void);            /* 요청한 PC 에 새 줄을 보낸다. 보낼 자리가 없으면 기다리지 않고 돌아온다. 메시지 사이에서만 부른다 */
 void log_stop(void);            /* PC 가 포트를 닫았다. 다시 요청할 때까지 보내지 않는다 */

@@ -1,6 +1,7 @@
 /* PC 시험: 앱의 추론 명령(infer.c)을 USB 없이 돌린다. train/check.py 가 DLL 로 빌드해 부른다. */
 #include <string.h>
 #include "../app/User/infer.h"
+#include "../app/User/log.h"
 #include "../app/User/update.h"
 
 static const uint8_t *in;
@@ -24,6 +25,8 @@ void io_send(uint8_t type, const void *value, uint32_t len)
     replies_len += sizeof head + len;
 }
 uint32_t io_cycles(void) { static uint32_t t; return t += 1000; }
+uint32_t io_millis(void) { return 0; }
+void log_put(char level, const char *fmt, ...) { (void)level; (void)fmt; }
 
 /* 큐 대신 하나만 담는 자리. 요청을 넣으면 바로 추론한다 */
 static infer_res_t result;

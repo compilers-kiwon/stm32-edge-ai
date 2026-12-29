@@ -34,6 +34,7 @@ struct {
 
 static uint32_t next;    /* 다음에 보낼 줄. tail 보다 뒤처지지 않는다 */
 static volatile bool on; /* PC 가 요청했다 */
+static uint8_t received; /* 마지막으로 받은 메시지의 종류. 0 이면 없다 */
 
 static uint32_t line_size(uint32_t at)
 {
@@ -64,6 +65,18 @@ void log_put(char level, const char *fmt, ...)
     if (on) io_wake(EVT_LOG);
 }
 
+void log_rx(uint8_t type)
+{
+    static const char *const names[] = {
+        [MSG_INFO] = "INFO", [MSG_UPDATE] = "UPDATE", [MSG_DATA] = "DATA", [MSG_CONFIRM] = "CONFIRM", [MSG_IMAGE] = "IMAGE",
+        [MSG_CRASH_READ] = "CRASH_READ", [MSG_CRASH_ERASE] = "CRASH_ERASE", [MSG_CRASH_TEST] = "CRASH_TEST", [MSG_LOG] = "LOG",
+    };
+    if (type == received) return;
+    received = type;
+    if (type < sizeof names / sizeof *names && names[type]) LOGI("rx %s", names[type]);
+    else LOGW("rx 0x%02x", type);
+}
+
 bool log_command(uint8_t type)
 {
     if (type != MSG_LOG) return false;
@@ -89,9 +102,14 @@ void log_send(void)
     }
 }
 
-void log_stop(void) { on = false; }
+void log_stop(void)
+{
+    on = false;
+    received = 0;
+}
 
 #ifdef __arm__
+#include "bootutil/bootutil_public.h"
 #include "bootutil/image.h"
 #include "flash_map_backend/flash_map_backend.h"
 
@@ -106,6 +124,8 @@ void log_boot(void)
     for (unsigned i = 0; i < sizeof why / sizeof *why; i++) if (RCC->RSR & why[i].bit) strcat(text, why[i].name);
     RCC->RSR = RCC_RSR_RMVF; /* 지우지 않으면 다음 리셋의 원인과 섞인다 */
     if (!flash_area_open(FLASH_AREA_SLOT0, &fa)) flash_area_read(fa, 0, &h, sizeof h);
-    LOGI("%u.%u.%u started, reset by:%s", h.ih_ver.iv_major, h.ih_ver.iv_minor, h.ih_ver.iv_revision, text);
+    LOGI("%u.%u.%u %s started, %s, reset by:%s", h.ih_ver.iv_major, h.ih_ver.iv_minor, h.ih_ver.iv_revision,
+         app_out_size() == 1 ? "INT8" : app_out_size() == 2 ? "INT16" : "FLOAT32",
+         boot_swap_type() == BOOT_SWAP_TYPE_REVERT ? "unconfirmed" : "confirmed", text);
 }
 #endif

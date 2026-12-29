@@ -72,6 +72,7 @@ static uint8_t receive(uint8_t *type)
         io_poll();
         io_feed();
     }
+    LOGI("update: erased, receiving");
     io_status(*type, ST_OK);
     *type = MSG_DATA;
 
@@ -84,6 +85,7 @@ static uint8_t receive(uint8_t *type)
         if ((st = msg_read(buf, n))) return st;
         if (flash_area_write(fa, IMAGE_OFFSET + off, buf, (n + 15) & ~15u)) return ST_WRITE;
     }
+    LOGI("update: received, checking CRC");
     for (uint32_t off = 0; off < size; off += n) {
         n = size - off < sizeof buf ? size - off : sizeof buf;
         if (flash_area_read(fa, IMAGE_OFFSET + off, buf, n)) return ST_READ;
@@ -113,6 +115,7 @@ void update_poll(void)
      * 확정한 뒤에도 멈춘 태스크가 있으면 초기화하지 않는다. */
     if (tasks_ok() && !will_revert()) io_feed();
     if (!io_command(&type) || !read_length()) return;
+    log_rx(type);
 
     if (type == MSG_INFO) {
         send_info();

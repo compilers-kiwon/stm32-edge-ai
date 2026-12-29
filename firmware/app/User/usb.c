@@ -22,6 +22,7 @@ void usb_task(void *arg)
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; /* io_cycles 가 쓰는 카운터를 켠다 */
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     tusb_init(0, &init);
+    LOGI("usbTask started");
     for (;;) {
         app_results();
         log_send();
@@ -64,7 +65,20 @@ void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
     if (!dtr) closed();
 }
 
-void tud_mount_cb(void) { closed(); }
+void tud_mount_cb(void)
+{
+    LOGI("USB connected");
+    closed();
+}
+
+/* 케이블을 뽑거나 PC 가 잠들면 불린다. 이 보드는 둘을 구별하지 못한다 */
+void tud_suspend_cb(bool remote_wakeup)
+{
+    (void)remote_wakeup;
+    LOGI("USB suspended");
+}
+
+void tud_resume_cb(void) { LOGI("USB resumed"); }
 
 uint32_t io_millis(void) { return HAL_GetTick(); }
 

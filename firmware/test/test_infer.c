@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 #include "../app/User/infer.h"
+#include "../app/User/log.h"
 #include "../app/User/update.h"
 #include "../nn.h"
 
@@ -42,6 +44,19 @@ void io_send(uint8_t type, const void *value, uint32_t len)
     }
 }
 uint32_t io_cycles(void) { static uint32_t t; return t += 1000; }
+static uint32_t now; /* 가짜 시각(ms) */
+uint32_t io_millis(void) { return now; }
+static char logs[1024]; /* 남긴 로그. 줄마다 단계와 글 */
+void log_put(char level, const char *fmt, ...)
+{
+    char *s = logs + strlen(logs);
+    va_list ap;
+    va_start(ap, fmt);
+    s += sprintf(s, "%c ", level);
+    s += vsprintf(s, fmt, ap);
+    va_end(ap);
+    strcpy(s, "|");
+}
 int nn_run(const uint8_t px[28 * 28], nn_t out[10]) { memset(out, px[0], 10 * sizeof *out); return px[0]; }
 
 static infer_req_t queue[SIZE];
@@ -86,6 +101,66 @@ static bool results(unsigned n, const char *digits)
     return !strcmp(replies, want);
 }
 
+/* 지난번 뒤로 남은 로그가 want 와 같은가 */
+static bool logged(const char *want)
+{
+    bool same = !strcmp(logs, want);
+    if (!same) printf("로그: %s\n", logs);
+    logs[0] = 0;
+    return same;
+}
+
+/* 그림을 이어 보내면 시작, 100장마다, 끝에만 한 줄씩 남는다 */
+static void test_log(void)
+{
+    now += 10000;
+    results(0, "");
+    logs[0] = 0;
+    now = 0xFFFFFF00u; /* 밀리초가 0 으로 돌아가도 같다 */
+    for (int i = 0; i < 250; i++) {
+        request(1, 784);
+        now += 10;
+        CHECK(results(1, "1"));
+    }
+    CHECK(logged("I infer start|I infer 100 images|I infer 200 images|"));
+    now += 500;
+    CHECK(results(0, "") && logged("")); /* 아직 끝이 아닐 수 있다 */
+    now++;
+    CHECK(results(0, "") && logged("I infer done: 250 images in 2500 ms, avg 1000 cycles, queue full 0 times|"));
+    CHECK(results(0, "") && logged(""));
+
+    /* 추론이 남아 있으면 오래 걸려도 끝이 아니다. 쉬었다가 온 그림은 앞의 것과 섞이지 않는다 */
+    for (int i = 0; i < SIZE; i++) request(1, 784);
+    CHECK(!strcmp(request(1, 784), BUSY) && !strcmp(request(1, 784), BUSY));
+    now += 600;
+    CHECK(results(SIZE - 1, "111111111111111"));
+    now += 600;
+    CHECK(results(1, "1") && logged("I infer start|"));
+    now += 501;
+    request(1, 784);
+    CHECK(logged("I infer done: 16 images in 1200 ms, avg 1000 cycles, queue full 2 times|I infer start|"));
+
+    /* PC 가 포트를 닫으면 거기서 끝난다. 버린 결과는 다음 묶음에 들어가지 않는다 */
+    request(2, 784);
+    CHECK(results(1, "1"));
+    app_disconnect();
+    CHECK(logged("I infer done: 1 images in 0 ms, avg 1000 cycles, queue full 0 times|W 1 results dropped|"));
+    app_disconnect();
+    CHECK(logged(""));
+    request(3, 784);
+    CHECK(results(2, "3"));
+    now += 501;
+    CHECK(results(0, "") && logged("I infer start|I infer done: 1 images in 0 ms, avg 1000 cycles, queue full 0 times|"));
+
+    /* 하나도 보내지 못하고 닫혔을 때 */
+    request(4, 784);
+    app_disconnect();
+    CHECK(results(1, "") && logged("I infer start|I infer done: 0 images in 0 ms, avg 0 cycles, queue full 0 times|W 1 results dropped|"));
+
+    request(5, 783);
+    CHECK(logged("W image rejected: ST_2|"));
+}
+
 int main(void)
 {
     CHECK(app_out_size() == 1);
@@ -120,6 +195,7 @@ int main(void)
     CHECK(results(SIZE, ""));
     CHECK(!strcmp(request(9, 784), OK) && results(1, "9"));
 
+    test_log();
     printf("그림과 결과 PC 시험 통과\n");
     return 0;
 }

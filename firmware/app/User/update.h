@@ -23,7 +23,7 @@ bool app_command(uint8_t type);
 uint8_t app_out_size(void); /* msg_info_t.out_size */
 
 /* 생존 확인(alive.c): 태스크마다 자기 자리로 5초 안에 한 번씩 task_alive 를 부른다. 한 번도 부르지 않아도 멈춤이다.
- * 하나라도 멈추면 워치독을 초기화하지 않고 확정을 거부한다. 태스크를 더하면 여기에 한 줄을 넣는다. */
+ * 하나라도 멈추면 워치독을 초기화하지 않고 확정을 거부한다. 태스크를 더하면 여기와 alive.c 의 names 에 한 줄씩 넣는다. */
 enum { ALIVE_INFER, ALIVE_LED, ALIVE_COUNT };
 void task_alive(int who);
 bool tasks_ok(void);
