@@ -1,56 +1,129 @@
-/* TinyUSB 연결: USB 시리얼 장치 정보와 바이트 주고받기. 클럭과 핀은 CubeMX 코드가 켠다. */
+/* USB 태스크와 TinyUSB 연결: USB 시리얼 장치 정보와 바이트 주고받기. 클럭과 핀은 CubeMX 코드가 켠다.
+ * TinyUSB 는 이 태스크에서만 부른다. 다른 태스크는 큐에 넣고 io_wake 로 깨운다. */
 #include <string.h>
+#include "cmsis_os2.h"
 #include "stm32h5xx_hal.h"
 #include "tusb.h"
+#include "infer.h"
 #include "update.h"
 
 #define TIMEOUT_MS (2000)
+#define COMMAND_MS (1000)
 
-void app_main(void)
+extern osThreadId_t usbTaskHandle; /* app_freertos.c. CubeMX 가 만든다 */
+
+static bool gone; /* 지금 명령을 보낸 프로그램이 포트를 닫았다. 남은 그림을 기다리지 않고 답도 보내지 않는다 */
+
+void usb_task(void *arg)
 {
     const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
+    (void)arg;
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; /* io_cycles 가 쓰는 카운터를 켠다 */
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     tusb_init(0, &init);
-    for (;;) update_poll();
+    for (;;) {
+        app_results();
+        update_poll();
+    }
 }
 
-uint32_t tusb_time_millis_api(void) { return HAL_GetTick(); }
+void io_wake(uint32_t event) { osThreadFlagsSet(usbTaskHandle, event); }
 
-void io_poll(void) { tud_task(); }
+/* 쌓인 USB 일을 모두 처리한다. tud_task() 는 일이 생길 때까지 영원히 기다리므로 쓰지 않는다 */
+void io_poll(void)
+{
+    do tud_task_ext(0, false); while (tud_task_event_ready());
+}
+
+/* 이벤트가 오거나 ms 가 지날 때까지 잔다. 자기 전에 생긴 이벤트는 남아 있어 놓치지 않는다. FreeRTOS 의 1틱이 1 ms 다 */
+static void wait(uint32_t events, uint32_t ms)
+{
+    osThreadFlagsWait(events, osFlagsWaitAny, ms);
+    io_poll();
+}
+
+/* PC 가 포트를 닫거나 USB 를 다시 연결했다. 앞 프로그램이 보내다 만 것과 받지 않은 답이 다음 프로그램에 섞이지 않게 버린다 */
+static void closed(void)
+{
+    gone = true;
+    app_disconnect();
+    tud_cdc_read_flush();
+    tud_cdc_write_clear();
+}
+
+void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
+{
+    (void)itf;
+    (void)rts;
+    if (!dtr) closed();
+}
+
+void tud_mount_cb(void) { closed(); }
+
+uint32_t io_millis(void) { return HAL_GetTick(); }
+
+uint32_t tusb_time_millis_api(void) { return io_millis(); }
 
 void io_feed(void) { IWDG->KR = 0xAAAA; } /* 워치독이 꺼져 있으면 아무 일도 없다 */
 
 uint32_t io_cycles(void) { return DWT->CYCCNT; }
 
+bool io_command(char *cmd)
+{
+    if (!tud_cdc_read(cmd, 1)) { /* 앞 명령을 처리하는 동안 이미 와 있으면 기다리지 않는다 */
+        wait(EVT_USB | EVT_RESULT, COMMAND_MS);
+        if (!tud_cdc_read(cmd, 1)) return false;
+    }
+    gone = false;
+    return true;
+}
+
 bool io_read(void *dst, uint32_t len)
 {
     uint8_t *p = dst;
-    uint32_t last = HAL_GetTick();
-    while (len) {
-        tud_task();
+    uint32_t last = io_millis();
+    while (!gone) {
         uint32_t n = tud_cdc_read(p, len);
         p += n;
         len -= n;
-        if (n) last = HAL_GetTick();
-        else if (HAL_GetTick() - last > TIMEOUT_MS) return false;
+        if (len == 0) return true;
+        if (n) last = io_millis();
+        uint32_t idle = io_millis() - last;
+        if (idle > TIMEOUT_MS) return false;
+        wait(EVT_USB, TIMEOUT_MS + 1 - idle);
     }
-    return true;
+    return false;
+}
+
+/* 보낼 자리가 모자라면 start 부터 2초까지 PC 가 읽어 가기를 기다린다. 그래도 안 되면 나머지를 버린다 */
+static void put(const char *p, uint32_t start)
+{
+    uint32_t len = strlen(p);
+    while (!gone) {
+        uint32_t n = tud_cdc_write(p, len);
+        p += n;
+        len -= n;
+        uint32_t spent = io_millis() - start;
+        if (len == 0 || spent > TIMEOUT_MS) return;
+        tud_cdc_write_flush();
+        wait(EVT_USB, TIMEOUT_MS + 1 - spent);
+    }
 }
 
 void io_reply(const char *line)
 {
-    tud_cdc_write_str(line);
-    tud_cdc_write_str("\r\n");
+    uint32_t start = io_millis();
+    put(line, start);
+    put("\r\n", start);
     tud_cdc_write_flush();
-    tud_task();
+    io_poll();
 }
 
 void io_reset(void)
 {
-    for (uint32_t start = HAL_GetTick(); HAL_GetTick() - start < 100;) tud_task();
+    for (uint32_t start = io_millis(); io_millis() - start < 100;) wait(EVT_USB, 10);
     tud_disconnect();
-    HAL_Delay(100); /* PC 가 뽑힌 것으로 알아챌 시간 */
+    osDelay(100); /* PC 가 뽑힌 것으로 알아챌 시간 */
     NVIC_SystemReset();
 }
 

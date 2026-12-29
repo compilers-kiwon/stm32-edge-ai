@@ -86,7 +86,10 @@ def build_app(nn_type):
     run("cmake", "-S", FW / "app", "-B", d, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DNN_TYPE={nn_type}",
         f"-DCMAKE_TOOLCHAIN_FILE={(FW / 'app/cmake/gcc-arm-none-eabi.cmake').as_posix()}")
     size = build(d, d / "app.elf", d / "app.bin")
-    assert re.search(r" T nn_run$", run("arm-none-eabi-nm", d / "app.elf"), re.M), f"{nn_type}: 추론 코드가 빠졌다"
+    names = run("arm-none-eabi-nm", d / "app.elf")
+    # HAL 시간(TIM6)과 FreeRTOS 의 핸들러는 약한(W) 기본 함수가 있어, 파일이 빠져도 링크가 된다
+    for f in "nn_run", "HAL_InitTick", "SysTick_Handler", "SVC_Handler", "PendSV_Handler":
+        assert re.search(rf" T {f}$", names, re.M), f"{nn_type}: {f} 가 빠졌다"
     return size
 
 
@@ -97,9 +100,11 @@ def build(folder, elf, binary):
 
 
 def test_update(slot, app):
-    """앱의 받는 코드와 MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
+    """명령 D 의 규칙(test/test_infer.c)을 보고, 앱의 받는 코드와 MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
     t = OUT / "test"
     t.mkdir(exist_ok=True)
+    run("gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DINT8", f"-I{FW}", "-o", t / "test_infer.exe", FW / "test/test_infer.c", FW / "app/User/infer.c")
+    print(run(t / "test_infer.exe").strip())
     (t / "big.bin").write_bytes(os.urandom(slot["SLOT0_SIZE"] - SECTOR - HEADER - 160))  # 160: 서명과 해시 자리
     extras = 1, 4  # v2 가 더 차지하는 섹터 수. 2 이상이어야 드러나는 MCUboot 버그가 있었다(swap_offset.c 의 "Local change")
     for e in extras:
@@ -111,7 +116,7 @@ def test_update(slot, app):
     # MCUboot 원본 목록은 부트로더의 CMakeLists.txt 에서 가져온다
     names = re.findall(r"\$\{(BL|EXT)\}/(\S+\.c)", (FW / "boot/CMakeLists.txt").read_text(encoding="utf-8"))
     src = [{"BL": boot, "EXT": ext}[a] / b for a, b in names]
-    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "boot/pubkey.c", *src,
+    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "app/User/alive.c", FW / "boot/pubkey.c", *src,
         *(f"-I{d}" for d in (FW / "boot/include", boot / "include", boot / "src", ext / "tinycrypt/lib/include", ext / "mbedtls-asn1/include")))
     n = min(8, max(1, (os.cpu_count() or 2) // 2))
     for e in extras:

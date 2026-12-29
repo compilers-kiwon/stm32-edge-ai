@@ -55,6 +55,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/usb.c
     User/update.c
     User/infer.c
+    User/infer_task.c
+    User/alive.c
+    User/led.c
     ../nn.c
     ../boot/flash_map.c
     ../mcuboot/boot/bootutil/src/bootutil_public.c

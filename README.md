@@ -7,6 +7,7 @@ MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로
 - 서명이 맞는 앱만 실행한다(ECDSA P-256).
 - USB 시리얼로 새 앱을 받아 교체한다. Windows 에 드라이버가 필요 없다.
 - 새 앱이 60초 안에 PC 와 통신해 확정되지 않으면 이전 앱으로 돌아간다. 앱이 멈춰도 마찬가지다.
+- FreeRTOS 로 USB, 숫자 인식, LED 를 태스크로 나눴다. 기능을 더할 때는 태스크를 하나 더한다.
 - 보드 없이 PC 에서 업데이트·되돌리기·전원 차단을 시험한다.
 
 ## 플래시 배치
@@ -25,7 +26,7 @@ MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로
 firmware\build.py     부트로더·앱 빌드, 서명, 검사, PC 시험
 firmware\update.py    USB 로 앱 보내기
 firmware\boot\        부트로더: boot.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 boot.c, flash_map.c, include\. 공개 키는 pubkey.c
-firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\
+firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\, FreeRTOS 는 Middlewares\
 firmware\nn.c, nn.h     추론 코드
 firmware\model.h      학습한 가중치. train.py 가 만든다
 firmware\test\        업데이트와 추론 PC 시험
@@ -39,7 +40,7 @@ keys\dev.pem          서명용 개인 키. git 에 올리지 않는다
 
 - Windows, STM32CubeIDE 2.1.0(`C:\ST\STM32CubeIDE_2.1.0`). CMake, Ninja, ARM GCC 를 여기 든 것으로 쓴다. 다른 버전이면 `build.py` 의 `IDE` 를 고친다.
 - PC 시험용 `gcc`(MinGW)가 PATH 에 있어야 한다.
-- 핀이나 클럭을 바꿀 때만 STM32CubeMX 6.19.0 과 STM32H5 패키지 1.6.0.
+- 핀, 클럭, 태스크를 바꿀 때만 STM32CubeMX 6.19.0 과 STM32H5 패키지 1.6.0, 확장팩 X-CUBE-FREERTOS 1.6.0. 빌드에는 확장팩이 필요 없다.
 - Python. `build.py` 는 imgtool 을, `update.py` 는 pyserial 을 쓴다. 둘 다 아래처럼 `.venv` 에 설치한다.
 
 ```powershell
@@ -124,9 +125,29 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 
 다시 학습하면 `model.h` 가 저장소의 것과 달라질 수 있다. 대조는 방금 학습한 모델과 한다.
 
+## 태스크
+
+| 태스크 | 우선순위 | 파일 | 하는 일 |
+|---|---|---|---|
+| `usbTask` | High | `usb.c`, `update.c`, `infer.c` | PC 의 명령을 읽어 요청 큐에 넣고, 결과 큐의 답을 PC 로 보낸다. 업데이트도 받는다 |
+| `ledTask` | Normal | `led.c` | D4 를 0.5초마다 바꾼다 |
+| `inferTask` | Low | `infer_task.c` | 요청 큐에서 그림을 꺼내 추론하고, 결과를 결과 큐에 넣는다 |
+
+- `usbTask` 는 USB 인터럽트나 새 결과가 깨울 때까지 잔다. TinyUSB 함수는 이 태스크에서만 부른다.
+- 요청은 답을 기다리지 않고 16개까지 미리 보낼 수 있다. 큐가 가득 차면 `D` 에 `ERR busy` 로 답하고, PC 는 10 ms 쉬었다 `D` 를 다시 보낸다(`train\check_board.py`). 큐 길이는 `app.ioc` 에서 바꾸고, 늘리면 `configTOTAL_HEAP_SIZE` 도 요청 하나에 832 B 씩 늘린다. 30개를 넘기면, 답을 읽지 않는 PC 를 기다리다가 앱을 확정한 부팅에서 워치독에 걸릴 수 있다.
+- `inferTask` 나 `ledTask` 가 5초 동안 돌지 않으면 `I` 의 답 끝에 `stalled` 가 붙고, 확정을 거절하고, 워치독을 갱신하지 않는다.
+- 스택 넘침, 힙 부족, FreeRTOS 의 assert, 폴트는 바로 리셋한다. 확정 전 앱이면 이전 앱으로 돌아간다.
+
 ## 내 기능 넣기
 
-- 반복해서 할 일은 `firmware\app\User\usb.c` 의 `app_main()` 에 넣고, `update_poll()` 을 계속 부른다. 새 앱을 확정한 바로 그 부팅에서는 60초 안에 다시 불러야 한다.
+- 태스크를 더하는 순서:
+  1. CubeMX 에서 `app.ioc` 를 열고 `Middleware and Software Packs` 의 `X-CUBE-FREERTOS` 에 태스크를 더한다. `Code Generation Option` 은 `As external` 로 하고 코드를 생성한다. 스택은 워드(4 B) 단위다.
+  2. `firmware\app\User\` 에 파일을 만들어 태스크 함수를 쓴다. `led.c` 가 가장 짧은 예다.
+  3. 멈춤을 감시하려면 `update.h` 의 `ALIVE_COUNT` 앞에 이름을 하나 더하고, 태스크에서 5초 안에 한 번씩 `task_alive()` 를 부른다.
+  4. 새 파일을 `firmware\app\CMakeLists.txt` 에 적는다. CubeMX 는 `cmake\stm32cubemx\CMakeLists.txt` 를 고치지 않으므로, HAL 드라이버를 새로 쓰면 그 `.c` 도 여기에 적는다.
+- 태스크의 스택과 큐는 FreeRTOS 힙 32 KB 에서 나오고, 지금 약 11 KB 가 남는다. 모자라면 켜지자마자 리셋된다.
+- `malloc` 과 실수(`%f`)를 찍는 `printf` 계열은 태스크 하나에서만 쓴다. 태스크끼리 막아 주는 잠금이 없다.
+- 인터럽트에서 FreeRTOS 함수를 부르려면 그 인터럽트의 우선순위 숫자를 5 이상으로 둔다.
 - PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `D` 는 추론이 쓴다.
 - LED 와 버튼은 `main.h` 의 `LED1_Pin`, `BT1_Pin` 같은 이름으로 쓴다. 쓰는 법과 나머지 핀은 [PINMAP.md](PINMAP.md) 에 있다.
 - 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeIDE 는 `User\` 에 넣은 파일을 알아서 빌드하고, `app` 폴더 밖의 파일은 프로젝트의 `shared` 에 링크로 더한다. 부트로더도 같은 관계지만, `firmware\boot\CMakeLists.txt` 는 CubeMX 가 만든 파일(`Core`, `Drivers`)을 폴더째로 읽으므로 그것은 적지 않아도 된다. 설정을 바꾸면 양쪽에 모두 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.

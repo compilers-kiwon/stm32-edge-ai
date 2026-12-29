@@ -106,6 +106,7 @@ int flash_device_base(uint8_t device, uintptr_t *base) { (void)device; *base = (
 static const uint8_t *in;
 static uint32_t in_left;
 static int resets, feeds;
+static uint32_t now; /* 가짜 시각(ms) */
 bool io_read(void *dst, uint32_t len)
 {
     uint32_t n = len < in_left ? len : in_left;
@@ -118,8 +119,12 @@ void io_reply(const char *line) { strcat(strcat(replies, line), "|"); }
 void io_poll(void) { }
 void io_feed(void) { feeds++; }
 void io_reset(void) { resets++; }
+uint32_t io_millis(void) { return now; }
+bool io_command(char *cmd) { return io_read(cmd, 1); }
 static char passed; /* 앱의 기능은 train/check.py 가 시험한다. 여기서는 넘어오는지만 본다 */
 void app_command(char cmd) { passed = cmd; }
+
+static void all_alive(void) { for (int i = 0; i < ALIVE_COUNT; i++) task_alive(i); }
 
 static const char *command(const void *data, uint32_t len)
 {
@@ -258,10 +263,34 @@ int main(int argc, char **argv)
 
     /* 확정하면 리셋해도 남는다 */
     CHECK(!strcmp(upload(v2, v2.len, 0), SENT) && boots("OK 0.2.0 unconfirmed|"));
+    /* 태스크가 멈추면 확정하지 않는다. 한 번도 부르지 않은 태스크도 멈춤이다 */
+    now = 5001;
+    task_alive(ALIVE_INFER); /* LED 는 부른 적이 없다 */
+    CHECK(!strcmp(command("I", 1), "OK 0.2.0 unconfirmed stalled|"));
+    long before = ops;
+    CHECK(!strcmp(command("C", 1), "ERR stalled|") && ops == before); /* 플래시에 쓰지 않는다 */
+    task_alive(ALIVE_LED);
+    CHECK(!strcmp(command("I", 1), "OK 0.2.0 unconfirmed|"));
     CHECK(!strcmp(command("C", 1), "OK|"));
     command("", 0);
     CHECK(feeds > 0); /* 확정하면 초기화를 시작한다 */
     CHECK(boots("OK 0.2.0 confirmed|"));
+
+    /* 확정한 앱이 멈추면 워치독을 초기화하지 않지만 업데이트는 받는다 */
+    now += 5000;
+    CHECK(tasks_ok());
+    now++;
+    feeds = 0;
+    CHECK(!strcmp(command("I", 1), "OK 0.2.0 confirmed stalled|"));
+    CHECK(feeds == 0 && !strcmp(upload(v1, v1.len, 0), SENT));
+    all_alive();
+    CHECK(boots("OK 0.1.0 unconfirmed|") && boots("OK 0.2.0 confirmed|"));
+
+    /* 켜 둔 지 49.7일이 지나 밀리초가 0 으로 돌아가도 멈춤이 아니다 */
+    now = 0xFFFFFFF0u;
+    all_alive();
+    now = 100;
+    CHECK(tasks_ok());
 
     /* 1바이트를 바꾼 앱은 부트로더가 거부한다 */
     CHECK(!strcmp(upload(tampered, tampered.len, 0), SENT) && boots("OK 0.2.0 confirmed|"));

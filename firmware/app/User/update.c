@@ -67,9 +67,10 @@ static const char *receive(void)
 void update_poll(void)
 {
     char cmd, line[48];
-    /* 확정 전에는 일부러 초기화하지 않는다. 60초 안에 확정되지 않으면 리셋되고 이전 앱으로 돌아간다. */
-    if (!will_revert()) io_feed();
-    if (!io_read(&cmd, 1)) return;
+    /* 확정 전에는 일부러 초기화하지 않는다. 60초 안에 확정되지 않으면 리셋되고 이전 앱으로 돌아간다.
+     * 확정한 뒤에도 멈춘 태스크가 있으면 초기화하지 않는다. */
+    if (tasks_ok() && !will_revert()) io_feed();
+    if (!io_command(&cmd)) return;
 
     if (cmd == 'I') {
         const struct flash_area *fa;
@@ -78,12 +79,14 @@ void update_poll(void)
             io_reply("ERR flash");
             return;
         }
-        snprintf(line, sizeof line, "OK %u.%u.%u %s", h.ih_ver.iv_major, h.ih_ver.iv_minor,
-                 h.ih_ver.iv_revision, will_revert() ? "unconfirmed" : "confirmed");
+        snprintf(line, sizeof line, "OK %u.%u.%u %s%s", h.ih_ver.iv_major, h.ih_ver.iv_minor,
+                 h.ih_ver.iv_revision, will_revert() ? "unconfirmed" : "confirmed",
+                 tasks_ok() ? "" : " stalled");
         io_reply(line);
     } else if (cmd == 'C') {
-        io_reply(boot_set_confirmed() || will_revert() ? "ERR confirm" : "OK");
-    } else if (cmd == 'U') {
+        if (!tasks_ok()) io_reply("ERR stalled");
+        else io_reply(boot_set_confirmed() || will_revert() ? "ERR confirm" : "OK");
+    } else if (cmd == 'U') { /* 멈춤이어도 받는다. 거부하면 확정한 앱이 멈췄을 때 USB 로 고칠 길이 없다 */
         const char *err = receive();
         io_reply(err ? err : "OK");
         if (!err) io_reset();
