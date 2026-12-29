@@ -1,8 +1,8 @@
 """float 모델을 한 번 학습하고 INT8/INT16 으로 바꿔 firmware/model.h 와 대조용 기준값을 만든다.
 
-실행: .venv\\Scripts\\python -I train\\train.py
+실행: .venv\\Scripts\\python -I train\\train.py [손글씨 폴더]   (없으면 train\\data. 폴더에 둘 것은 digits.py 에 있다)
 """
-import gzip
+import sys
 import time
 from pathlib import Path
 
@@ -11,16 +11,12 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "train"))
+import digits  # noqa: E402
+
 DATA = ROOT / "train" / "data"
 OUT = ROOT / "train" / "out"
 EPOCHS = 8
-
-
-def load(split):
-    def read(name, header):
-        return np.frombuffer(gzip.decompress((DATA / name).read_bytes()), np.uint8, offset=header)
-    x = read(f"{split}-images-idx3-ubyte.gz", 16).reshape(-1, 28, 28, 1)
-    return x, read(f"{split}-labels-idx1-ubyte.gz", 8)
 
 
 class Net(nn.Module):
@@ -163,12 +159,17 @@ def header(models):
 
 def main():
     OUT.mkdir(exist_ok=True)
-    x, y = load("train")
-    tx, ty = load("t10k")
+    try:
+        x, y, tx, ty, bad = digits.split(sys.argv[1] if len(sys.argv) > 1 else DATA)
+    except (ValueError, OSError) as e:
+        sys.exit(str(e))
+    print(f"학습용 {len(x):,}장, 시험용 {len(tx):,}장", flush=True)
+    if bad:
+        print(f"읽지 못해 뺀 그림 {len(bad)}장: {', '.join(bad[:10])}", flush=True)
     net = train(x, y)
 
     f = make_float(net)
-    acts = [forward(x[i:i + 1000], f)[1] for i in range(0, 5000, 1000)]  # 시험 그림은 쓰지 않는다
+    acts = [forward(x[i:i + 1000], f)[1] for i in range(0, min(len(x), 5000), 1000)]  # 시험 그림은 쓰지 않는다
     act_max = [max(float(np.abs(a[n]).max()) for a in acts) for n in range(3)]
     models = {"FLOAT32": f, "INT8": quantize(f, act_max, 8), "INT16": quantize(f, act_max, 16)}
 
