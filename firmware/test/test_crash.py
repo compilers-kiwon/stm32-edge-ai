@@ -63,6 +63,17 @@ t = text(dump(0xA5A5A5A4, 1 << 20, psplim=0x20000400, ram=ram))
 assert "스택이 넘쳤다" in t and "틀린 값이다" in t and "led_task (" in t and "처리 중" not in t and "#0" not in t, t
 t = text(dump(symbols["led_task"], 1 << 20, ram=ram))
 assert "스택이 넘쳤다" in t and "틀린 값" not in t and "#0  led_task" in t, t
+# 죽기 직전의 로그. 고리의 끝에서 처음으로 넘어가는 줄도 읽는다
+def log(text, seq): return pack(Msg.LOG_LINE, struct.pack("<HIB", seq, seq * 1000, ord("I")) + text.encode())
+base, room = symbols["log_buf"], 4096
+lines = b"".join(log(f"줄 {i}", i) for i in range(30)) + log("업데이트 실패: ST_9", 30)
+ring, tail = bytearray(room), room - 100
+for i, b in enumerate(lines): ring[(tail + i) % room] = b
+ram = bytes(base - 0x20000000) + struct.pack("<3I", tail + len(lines), tail, 31) + ring
+t = text(dump(symbols["led_task"], 1 << 9, ram=ram))
+assert "[   30.000] I 업데이트 실패: CRC" in t and "줄 11\n" in t and "줄 10\n" not in t, t
+t = text(dump(symbols["led_task"], 1 << 9, ram=ram[:-1]))
+assert "잘려 볼 수 없다" in t and "줄 11" not in t, t
 t = text(dump(symbols["led_task"], 1 << 9, build_id="00" * 20))
 assert "ELF 가" in t and f"{symbols['led_task']:08x}" in t, t
 print("crash.py PC 시험 통과")

@@ -103,6 +103,10 @@ def build_app(nn_type, version):
     # HAL 시간(TIM6)과 FreeRTOS 의 핸들러는 약한(W) 기본 함수가 있어, 파일이 빠져도 링크가 된다
     for f in "nn_run", "HAL_InitTick", "SysTick_Handler", "SVC_Handler", "PendSV_Handler":
         assert re.search(rf" T {f}$", names, re.M), f"{nn_type}: {f} 가 빠졌다"
+    # 크래시 덤프는 뒤에서부터 잘린다. 4096 은 crash.c 의 MAIN_STACK, 160 은 crash_t
+    room = number("boot/include/sysflash/sysflash.h", r"#define CRASH_SIZE\s+\((0x\w+?)u\)") - 160 - number("app/User/crash.c", r"MAIN_STACK \((\d+)u\)")
+    log = re.search(r"^(\w+) (\w+) B log_buf$", run("arm-none-eabi-nm", "-S", d / "app.elf"), re.M)
+    assert int(log[1], 16) + int(log[2], 16) <= 0x20000000 + room, f"{nn_type}: 로그가 크래시 덤프에서 잘린다"
     build_id = re.search(r"Build ID: (\w+)", run("arm-none-eabi-readelf", "-n", d / "app.elf"))[1]
     shutil.copy(d / "app.elf", OUT / "elf" / f"{nn_type}_{version}_{build_id}.elf")
     return size

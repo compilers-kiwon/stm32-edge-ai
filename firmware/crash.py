@@ -5,7 +5,7 @@
 
 gdb 는 CubeIDE 에 든 것을, ELF 는 build.py 가 out\\elf\\ 에 모아 둔 것을 쓴다. 덤프의 형식은 app\\User\\crash.h 에 있다.
 """
-import re, struct, subprocess, sys, time, zlib
+import io, re, struct, subprocess, sys, time, zlib
 
 import serial
 
@@ -82,8 +82,26 @@ def stack_guess(d, elf, core_path):
     return [f"  {name} ({file}:{line})" for line, file, name in dict.fromkeys(found)][:12] or ["  없음"]
 
 
+def last_log(d, elf):
+    """덤프에 든 로그(log.c 의 log_buf)의 마지막 줄들. 로그가 없던 앱이면 비어 있다."""
+    found = re.search(r"^(\w+) (\w+) \w log_buf$", build.run("arm-none-eabi-nm", "-S", elf), re.M)
+    if not found: return []
+    addr, size = int(found[1], 16), int(found[2], 16)
+    raw = next((m[addr - a:addr - a + size] for a, m in d["mem"] if a <= addr < a + len(m)), b"")
+    if len(raw) < size: return ["", "마지막 로그: 덤프에서 잘려 볼 수 없다"]
+    head, tail, _ = struct.unpack_from("<3I", raw)
+    ring, used = raw[12:], head - tail & 0xFFFFFFFF
+    if used > len(ring): return ["", "마지막 로그: 깨졌다"]
+    s, lines = io.BytesIO(bytes(ring[(tail + i) % len(ring)] for i in range(used))), []
+    while True:
+        kind, value = msg.receive(s)
+        if kind != Msg.LOG_LINE or len(value) < 7: break  # 끝이거나, 죽기 전에 메모리가 깨졌다
+        lines.append("  " + msg.log_line(value)[1])
+    return ["", "마지막 로그:", *(lines[-20:] or ["  없음"])]
+
+
 def report(d, core_path):
-    """원인과 레지스터, ELF 가 있으면 태스크 이름과 호출 경로를 글로 만든다."""
+    """원인과 레지스터, ELF 가 있으면 태스크 이름과 호출 경로, 마지막 로그를 글로 만든다."""
     cfsr, regs, lost = d["cfsr"], d["regs"], frame_lost(d)
     elf = next((build.OUT / "elf").glob(f"*_{d['id']}.elf"), None)
     why = [text for bit, text in CFSR.items() if cfsr >> bit & 1] or ["알 수 없음"]
@@ -105,7 +123,7 @@ def report(d, core_path):
     lines.append(f"앱: {elf.stem if elf else d['id']}, 켜진 뒤 {d['millis'] / 1000:.1f}초{where}")
     if d["lost"]:
         lines.append(f"뒤에서 {d['lost']:,} B 가 잘렸다(추론 버퍼)")
-    lines += ["", *trace, "", "레지스터:"]
+    lines += ["", *trace, *(last_log(d, elf) if elf else []), "", "레지스터:"]
     if lost:
         lines.append("  CPU 가 스택에 쓰지 못해 r0~r3, r12, sp, lr, pc, xpsr 은 틀린 값이다")
     lines += ["  " + "  ".join(f"{n:>4} {v:08x}" for n, v in list(zip(names, regs))[i:i + 4]) for i in range(0, 17, 4)]
