@@ -65,7 +65,7 @@ static uint8_t receive(uint8_t *type)
     if (size == 0 || size > IMAGE_MAX) return ST_SIZE;
     if (will_revert()) return ST_NOT_CONFIRMED; /* 슬롯 1 에 되돌아갈 앱이 있다 */
     if (flash_area_open(FLASH_AREA_SLOT1, &fa)) return ST_OPEN;
-    LOGI("업데이트 시작: %u B", (unsigned)size);
+    LOGI("update started: %u B", (unsigned)size);
 
     for (uint32_t off = 0; off < fa->fa_size; off += FLASH_SECTOR_BYTES) {
         if (flash_area_erase(fa, off, FLASH_SECTOR_BYTES)) return ST_ERASE;
@@ -118,12 +118,12 @@ void update_poll(void)
         send_info();
     } else if (type == MSG_CONFIRM) {
         st = !tasks_ok() ? ST_STALLED : boot_set_confirmed() || will_revert() ? ST_CONFIRM : ST_OK;
-        if (st) LOGE("확정 실패: ST_%u", st);
-        else LOGI("확정했다");
+        if (st) LOGE("confirm failed: ST_%u", st);
+        else LOGI("confirmed");
         io_status(type, st);
     } else if (type == MSG_UPDATE) { /* 멈춤이어도 받는다. 거부하면 확정한 앱이 멈췄을 때 USB 로 고칠 길이 없다 */
         st = receive(&type);
-        if (st) LOGE("업데이트 실패: ST_%u", st);
+        if (st) LOGE("update failed: ST_%u", st);
         io_status(type, st);
         if (!st) io_reset();
     } else if (type == MSG_DATA) {

@@ -137,7 +137,7 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 보드 코드에서 `LOGI`(정보), `LOGW`(주의), `LOGE`(오류)로 한 줄을 남기면 RAM 에 모였다가 PC 로 온다. 쓰는 법은 [log.h](firmware/app/User/log.h) 에 있다.
 
 ```c
-LOGI("업데이트 시작: %u B", (unsigned)size);
+LOGI("update started: %u B", (unsigned)size);
 ```
 
 ```powershell
@@ -145,8 +145,8 @@ LOGI("업데이트 시작: %u B", (unsigned)size);
 .venv\Scripts\python firmware\log.py --once   # 남아 있는 줄만 보여 준다
 ```
 
-- 시작과 리셋 원인, 크래시 덤프 저장, 포트를 열고 닫음, 업데이트, 확정, 태스크 멈춤을 남긴다. 다른 원인으로 리셋해도 `핀` 이 함께 나온다.
-- 4 KB 에 줄 길이에 따라 40줄에서 100줄쯤 남는다. 가득 차면 오래된 줄부터 지우고, `log.py` 는 보내기 전에 지워진 줄 수를 알려 준다.
+- 시작과 리셋 원인, 크래시 덤프 저장, 포트를 열고 닫음, 업데이트, 확정, 태스크 멈춤을 남긴다. 다른 원인으로 리셋해도 `pin` 이 함께 나온다.
+- 4 KB 에 줄 길이에 따라 40줄에서 150줄쯤 남는다. 가득 차면 오래된 줄부터 지우고, `log.py` 는 보내기 전에 지워진 줄 수를 알려 준다.
 - 리셋하면 사라진다. 폴트나 assert 로 죽었을 때만 크래시 덤프에 남는다.
 - 포트는 한 프로그램만 열 수 있다. 다른 도구가 도는 동안의 줄은 그 도구가 끝난 뒤에 본다.
 

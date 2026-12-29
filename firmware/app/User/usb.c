@@ -59,7 +59,7 @@ void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
 {
     (void)itf;
     (void)rts;
-    if (dtr != opened) LOGI(dtr ? "PC 가 포트를 열었다" : "PC 가 포트를 닫았다"); /* rts 만 바뀌어도 불린다 */
+    if (dtr != opened) LOGI(dtr ? "port opened by PC" : "port closed by PC"); /* rts 만 바뀌어도 불린다 */
     opened = dtr;
     if (!dtr) closed();
 }

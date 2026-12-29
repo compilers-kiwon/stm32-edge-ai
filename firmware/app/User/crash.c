@@ -46,14 +46,14 @@ void crash_store(void)
     c->magic = 0; /* 저장하다가 죽어도 같은 덤프를 다시 저장하지 않는다 */
     if (crc(c) != c->crc) return;
     if (stored(&old)) {
-        LOGW("앞 부팅이 죽었다. 읽지 않은 덤프가 있어 이번 덤프는 버렸다");
+        LOGW("previous boot crashed, dump dropped (an unread one is kept)");
         return;
     }
     /* magic 이 든 앞 16바이트를 마지막에 쓴다. 도중에 전원이 끊기면 덤프가 없는 것이 된다 */
     if (flash_area_erase(&area, 0, CRASH_SIZE) ||
         flash_area_write(&area, sizeof first, (const uint8_t *)c + sizeof first, ((c->size + 15) & ~15u) - sizeof first) ||
-        flash_area_write(&area, 0, first, sizeof first)) LOGE("앞 부팅이 죽었다. 덤프를 저장하지 못했다");
-    else LOGW("앞 부팅이 죽었다. 덤프를 저장했다(crash.py 로 읽는다)");
+        flash_area_write(&area, 0, first, sizeof first)) LOGE("previous boot crashed, saving the dump failed");
+    else LOGW("previous boot crashed, dump saved (read it with crash.py)");
 }
 
 bool crash_command(uint8_t type)

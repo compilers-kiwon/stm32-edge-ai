@@ -326,7 +326,7 @@ static void test_crash(void)
     fault(2000, 2);
     crash_store();
     CHECK(ops == before && c->magic != CRASH_MAGIC && reads(first, f->size));
-    CHECK(strstr(last_log(), "버렸다") && line.level == 'W');
+    CHECK(strstr(last_log(), "dump dropped") && line.level == 'W');
 
     /* 받은 덤프의 CRC 를 대야 지운다. 지운 뒤에는 새 덤프를 저장한다 */
     CHECK(!strcmp(ask(MSG_CRASH_ERASE, f->crc ^ 1), "ERR crc|") && reads(first, f->size));
@@ -334,7 +334,7 @@ static void test_crash(void)
     fault(sizeof *c, 3);
     memcpy(first, crash_ram, sizeof first);
     crash_store();
-    CHECK(reads(first, sizeof *c) && strstr(last_log(), "저장했다"));
+    CHECK(reads(first, sizeof *c) && strstr(last_log(), "dump saved"));
 
     /* 덜 온 메시지와 짧은 값은 버린다. 일부러 죽이는 메시지는 값이 맞아야 한다 */
     CHECK(!strcmp(receive((uint8_t[]){ MSG_CRASH_READ, 4, 0, 1, 2 }, 5), "ERR timeout|"));
@@ -527,14 +527,14 @@ int main(int argc, char **argv)
     task_alive(ALIVE_INFER); /* LED 는 부른 적이 없다 */
     CHECK(!strcmp(info(), "OK 0.2.0 unconfirmed stalled|"));
     long before = ops;
-    CHECK(strstr(last_log(), "태스크 1 멈춤")); /* 멈춤은 한 번만 적는다 */
+    CHECK(strstr(last_log(), "task 1 stalled")); /* 멈춤은 한 번만 적는다 */
     CHECK(!strcmp(confirm(), "ERR stalled|") && ops == before); /* 플래시에 쓰지 않는다 */
-    CHECK(!strcmp(last_log(), "확정 실패: ST_6"));
+    CHECK(!strcmp(last_log(), "confirm failed: ST_6"));
     task_alive(ALIVE_LED);
     CHECK(!strcmp(info(), "OK 0.2.0 unconfirmed|"));
-    CHECK(!strcmp(last_log(), "태스크 1 다시 움직임"));
+    CHECK(!strcmp(last_log(), "task 1 running again"));
     CHECK(!strcmp(confirm(), "OK|"));
-    CHECK(!strcmp(last_log(), "확정했다"));
+    CHECK(!strcmp(last_log(), "confirmed"));
     receive("", 0);
     CHECK(feeds > 0); /* 확정하면 초기화를 시작한다 */
     CHECK(boots("OK 0.2.0 confirmed|"));
@@ -562,7 +562,7 @@ int main(int argc, char **argv)
     resets = 0;
     CHECK(!strcmp(upload(v1, v1.len / 2, 0), "OK ready|ERR timeout|") && replied == MSG_DATA && boots("OK 0.2.0 confirmed|"));
     CHECK(!strcmp(upload(v1, v1.len, 1), "OK ready|ERR crc|") && boots("OK 0.2.0 confirmed|"));
-    CHECK(!strcmp(last_log(), "업데이트 실패: ST_9") && line.level == 'E');
+    CHECK(!strcmp(last_log(), "update failed: ST_9") && line.level == 'E');
     uint32_t len = big.len;
     big.len = SLOT0_SIZE - FLASH_SECTOR_BYTES + 1;
     CHECK(!strcmp(upload(big, big.len, 0), "ERR size|") && drains());

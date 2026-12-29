@@ -16,8 +16,8 @@ bool tasks_ok(void)
     for (int i = 0; i < ALIVE_COUNT; i++) {
         uint32_t t = last[i]; /* 지금 시각보다 먼저 읽는다. 거꾸로면 그 사이에 갱신된 값이 미래가 되어 멈춤으로 보인다 */
         bool stall = io_millis() - t > STALL_MS;
-        if (stall && !stalled[i]) LOGE("태스크 %d 멈춤(번호는 update.h 의 ALIVE_*)", i);
-        if (!stall && stalled[i]) LOGI("태스크 %d 다시 움직임", i);
+        if (stall && !stalled[i]) LOGE("task %d stalled (ALIVE_* in update.h)", i);
+        if (!stall && stalled[i]) LOGI("task %d running again", i);
         stalled[i] = stall;
         if (stall) ok = false;
     }

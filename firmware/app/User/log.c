@@ -98,7 +98,7 @@ void log_stop(void) { on = false; }
 void log_boot(void)
 {
     static const struct { uint32_t bit; const char *name; } why[] = {
-        { RCC_RSR_BORRSTF, " 전원" }, { RCC_RSR_IWDGRSTF, " 워치독" }, { RCC_RSR_SFTRSTF, " 소프트웨어" }, { RCC_RSR_PINRSTF, " 핀" },
+        { RCC_RSR_BORRSTF, " power" }, { RCC_RSR_IWDGRSTF, " watchdog" }, { RCC_RSR_SFTRSTF, " software" }, { RCC_RSR_PINRSTF, " pin" },
     };
     const struct flash_area *fa;
     struct image_header h = { 0 };
@@ -106,6 +106,6 @@ void log_boot(void)
     for (unsigned i = 0; i < sizeof why / sizeof *why; i++) if (RCC->RSR & why[i].bit) strcat(text, why[i].name);
     RCC->RSR = RCC_RSR_RMVF; /* 지우지 않으면 다음 리셋의 원인과 섞인다 */
     if (!flash_area_open(FLASH_AREA_SLOT0, &fa)) flash_area_read(fa, 0, &h, sizeof h);
-    LOGI("%u.%u.%u 시작. 리셋 원인:%s", h.ih_ver.iv_major, h.ih_ver.iv_minor, h.ih_ver.iv_revision, text);
+    LOGI("%u.%u.%u started, reset by:%s", h.ih_ver.iv_major, h.ih_ver.iv_minor, h.ih_ver.iv_revision, text);
 }
 #endif
