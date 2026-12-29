@@ -3,16 +3,14 @@
 
     python -B firmware\\test\\check_queue.py [자료형, 기본 INT8]
 """
-import re
 import sys
 import time
 from pathlib import Path
 
 import numpy as np
-import serial
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "train"))
-from check_board import answer, collect, is_result, judge, parse, update, wait_ready, OUT, TYPES  # noqa: E402
+from check_board import collect, connect, judge, msg, parse, submit, update, Msg, St, OUT, TYPES  # noqa: E402
 
 failed = 0
 
@@ -37,41 +35,36 @@ def main():
     with np.load(OUT / "ref.npz") as z:
         ref = dict(z)
     x = [px.tobytes() for px in ref["x"][:40]]
-    port = update.find() or sys.exit("보드를 찾지 못했습니다.")
-    connect = lambda timeout=10: serial.Serial(port, timeout=timeout, write_timeout=10)
 
-    with connect() as s:
+    with connect(name) as s:  # 자료형이 다르면 여기서 끝난다
         results, retries = [], 0
         for px in x:
-            retries += wait_ready(s, name, results)  # 자료형이 다르면 여기서 끝난다
-            s.write(px)
+            retries += submit(s, px, results)
         collect(s, 40, results)
         report(retries >= 1 and matches(name, ref, results), f"40장을 쉬지 않고 보냄: 다시 보낸 횟수 {retries}")
 
-        s.write(b"".join(b"D" + px for px in x[:16]))
+        s.write(b"".join(msg.pack(Msg.IMAGE, px) for px in x[:16]))
         time.sleep(3)
-        lines = [answer(s) for _ in range(32)]
-        results = [line[3:] for line in lines if is_result(line)]
-        report(lines.count(f"OK ready {name}") == 16 == len(results) and matches(name, ref, results),
+        got = [msg.receive(s) for _ in range(32)]
+        results = [value for kind, value in got if kind == Msg.RESULT]
+        report(got.count((Msg.IMAGE | msg.REPLY, bytes([St.OK]))) == 16 == len(results) and matches(name, ref, results),
                f"16장을 보내고 3초 뒤에 읽음: 결과 {len(results)}개")
 
     def reopen(what):
-        """바로 다시 연결해 I 를 보냈을 때 첫 줄이 버전인가"""
-        with connect(1) as s:
+        """바로 다시 연결해 INFO 를 보냈을 때 첫 메시지가 그 답인가"""
+        with update.connect(1) as s:
             start = time.time()
-            s.write(b"I")
-            line = s.readline().decode("ascii", "replace").strip()
-            report(re.fullmatch(r"OK \d+\.\d+\.\d+ confirmed", line), f"{what}: {time.time() - start:.2f}초에 '{line}'")
+            s.write(msg.pack(Msg.INFO))
+            kind, value = msg.receive(s)
+            report(kind == Msg.INFO | msg.REPLY and value[0] == St.OK, f"{what}: {time.time() - start:.2f}초에 {kind} {value.hex()}")
 
-    with connect() as s:
-        wait_ready(s, name, [])
-        s.write(x[0][:100])
+    with connect(name) as s:
+        s.write(msg.pack(Msg.IMAGE, x[0])[:100])
     reopen("그림 100 B 만 보내고 닫음")
 
-    with connect() as s:
+    with connect(name) as s:
         for px in x[:3]:
-            wait_ready(s, name, [])
-            s.write(px)
+            submit(s, px, [])
     reopen("요청 셋을 보내고 닫음")
     sys.exit(failed > 0)
 

@@ -10,7 +10,8 @@ import re, struct, subprocess, sys, time, zlib
 import serial
 
 import build  # gdb 를 찾을 PATH 도 여기서 정한다
-import update
+import msg, update
+from msg import Msg, St
 
 HEAD = struct.Struct("<4I 17I 5I 4I 20s I 4I")  # crash_t
 MAGIC, LIMIT = 0x31485243, 0xE000
@@ -115,21 +116,12 @@ def report(d, core_path):
     return "\n".join(lines)
 
 
-def ask(s, cmd, arg):
-    s.write(cmd + struct.pack("<I", arg))
-    line = s.readline().decode("ascii", "replace").strip()
-    if not line:
-        sys.exit("보드: 답이 없습니다. 크래시 덤프를 모르는 옛 앱일 수 있습니다.")
-    return line
-
-
 def fetch(s):
     """보드의 덤프. 없으면 None."""
     def read(offset):
-        line = ask(s, b"X", offset)
-        if line == "ERR none": return None
-        if not line.startswith("OK"): sys.exit(f"보드: {line}")
-        return bytes.fromhex(line[2:].strip())
+        s.write(msg.pack(Msg.CRASH_READ, struct.pack("<I", offset)))
+        status, data = msg.reply(s, Msg.CRASH_READ)
+        return None if status == St.NO_DUMP else msg.check(status, data)
     data = read(0)
     if data is None: return None
     magic, size, crc = struct.unpack_from("<3I", data)
@@ -146,24 +138,22 @@ def main():
     if args and (args[0] != "--test" or len(args) != 2 or args[1] not in TESTS):
         sys.exit(__doc__)
     if args:
-        now = update.ask(b"I")
-        print("지금 앱:", now)
-        if "unconfirmed" in now:  # 죽으면 이전 앱으로 돌아간다. 덤프를 모르는 옛 앱이면 덤프가 사라진다
-            sys.exit("확정하지 않은 앱은 시험하지 않습니다.")
-        with serial.Serial(update.find(), timeout=2, write_timeout=2) as s:
-            if ask(s, b"X", 0) != "ERR none":
+        with update.connect(2) as s:
+            now = update.hello(s)
+            print("지금 앱:", now)
+            if not now.confirmed:  # 죽으면 이전 앱으로 돌아간다. 덤프를 모르는 옛 앱이면 덤프가 사라진다
+                sys.exit("확정하지 않은 앱은 시험하지 않습니다.")
+            if fetch(s) is not None:
                 sys.exit("읽지 않은 덤프가 있습니다. 먼저 crash.py 로 받아 주세요.")
-            s.write(b"P" + struct.pack("<I", 0xDEAD0000 + TESTS[args[1]]))
+            s.write(msg.pack(Msg.CRASH_TEST, struct.pack("<I", 0xDEAD0000 + TESTS[args[1]])))
             try:
-                line = s.readline()  # 바로 닫으면 보드가 명령을 읽지 않고 버린다(usb.c 의 closed)
+                status, _ = msg.reply(s, Msg.CRASH_TEST)  # 바로 닫으면 보드가 메시지를 읽지 않고 버린다(usb.c 의 closed)
             except serial.SerialException:
-                line = b""  # 죽어서 포트가 사라졌다
-        if line: sys.exit(f"보드: {line.decode('ascii', 'replace').strip()}")
+                status = None  # 죽어서 포트가 사라졌다
+        if status is not None: sys.exit(f"보드가 죽지 않았습니다(상태 {status}).")
         print("죽였습니다. 다시 뜬 앱:", update.wait_new_app())
-    port = update.find()
-    if not port:
-        sys.exit("보드를 찾지 못했습니다.")
-    with serial.Serial(port, timeout=5, write_timeout=5) as s:
+    with update.connect(5) as s:
+        update.hello(s)
         data = fetch(s)
         if data is None:
             if args: sys.exit("덤프가 없습니다. 죽지 않았거나 덤프를 남기지 못했습니다.")
@@ -177,8 +167,7 @@ def main():
         text = report(d, path)
         path.with_suffix(".txt").write_text(text + "\n", encoding="utf-8")
         print(text)
-        if (line := ask(s, b"E", d["crc"])) != "OK":  # PC 에 저장한 뒤에만 지운다
-            sys.exit(f"보드의 덤프를 지우지 못했습니다: {line}")
+        msg.ask(s, Msg.CRASH_ERASE, struct.pack("<I", d["crc"]))  # PC 에 저장한 뒤에만 지운다
     print(f"저장: {path}, {path.with_suffix('.txt').name}. 보드의 덤프는 지웠습니다.")
 
 

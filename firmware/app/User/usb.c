@@ -1,6 +1,5 @@
 /* USB 태스크와 TinyUSB 연결: USB 시리얼 장치 정보와 바이트 주고받기. 클럭과 핀은 CubeMX 코드가 켠다.
  * TinyUSB 는 이 태스크에서만 부른다. 다른 태스크는 큐에 넣고 io_wake 로 깨운다. */
-#include <string.h>
 #include "cmsis_os2.h"
 #include "stm32h5xx_hal.h"
 #include "tusb.h"
@@ -68,11 +67,11 @@ void io_feed(void) { IWDG->KR = 0xAAAA; } /* 워치독이 꺼져 있으면 아�
 
 uint32_t io_cycles(void) { return DWT->CYCCNT; }
 
-bool io_command(char *cmd)
+bool io_command(uint8_t *type)
 {
-    if (!tud_cdc_read(cmd, 1)) { /* 앞 명령을 처리하는 동안 이미 와 있으면 기다리지 않는다 */
+    if (!tud_cdc_read(type, 1)) { /* 앞 명령을 처리하는 동안 이미 와 있으면 기다리지 않는다 */
         wait(EVT_USB | EVT_RESULT, COMMAND_MS);
-        if (!tud_cdc_read(cmd, 1)) return false;
+        if (!tud_cdc_read(type, 1)) return false;
     }
     gone = false;
     return true;
@@ -96,9 +95,8 @@ bool io_read(void *dst, uint32_t len)
 }
 
 /* 보낼 자리가 모자라면 start 부터 2초까지 PC 가 읽어 가기를 기다린다. 그래도 안 되면 나머지를 버린다 */
-static void put(const char *p, uint32_t start)
+static void put(const uint8_t *p, uint32_t len, uint32_t start)
 {
-    uint32_t len = strlen(p);
     while (!gone) {
         uint32_t n = tud_cdc_write(p, len);
         p += n;
@@ -110,11 +108,12 @@ static void put(const char *p, uint32_t start)
     }
 }
 
-void io_reply(const char *line)
+void io_send(uint8_t type, const void *value, uint32_t len)
 {
+    const uint8_t head[] = { type, (uint8_t)len, (uint8_t)(len >> 8) };
     uint32_t start = io_millis();
-    put(line, start);
-    put("\r\n", start);
+    put(head, sizeof head, start);
+    put(value, len, start);
     tud_cdc_write_flush();
     io_poll();
 }

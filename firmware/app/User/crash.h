@@ -3,10 +3,7 @@
  *   2. 다시 뜬 앱이 그것을 플래시에 옮긴다. 아직 읽지 않은 덤프가 있으면 그대로 두어 첫 원인을 남긴다.
  *   3. PC 의 crash.py 가 USB 로 읽어 core 파일로 만들고 지운다.
  * FreeRTOS 의 assert, 힙 부족, 스택 넘침도 configASSERT 가 폴트를 내어 이 길로 온다(FreeRTOSConfig.h).
- * 명령 뒤에는 4바이트(리틀엔디언)가 온다.
- *   X  읽을 자리. OK 뒤에 덤프를 96바이트까지 16진수로 답한다. 덤프가 없으면 ERR none
- *   E  받은 덤프의 CRC. 맞으면 지운다
- *   P  0xDEAD0000 + 종류(crash_test). 일부러 죽는다. 답은 없다 */
+ * 메시지 MSG_CRASH_READ, MSG_CRASH_ERASE, MSG_CRASH_TEST(msg.h)를 처리한다. */
 #ifndef CRASH_H
 #define CRASH_H
 
@@ -33,7 +30,7 @@ typedef struct {
 _Static_assert(sizeof(crash_t) == 160, "crash_t");
 
 void crash_store(void); /* 앞 부팅이 남긴 덤프를 플래시에 옮긴다. 켜질 때 한 번 부른다 */
-bool crash_command(char cmd); /* X, E, P 가 아니면 false */
+bool crash_command(uint8_t type); /* MSG_CRASH_* 가 아니면 false */
 
 /* 1 잘못된 주소 읽기, 2 assert, 3 스택 넘침, 4 힙 부족. PC 시험에서는 test_update.c 가 대신한다 */
 void crash_test(uint32_t kind);

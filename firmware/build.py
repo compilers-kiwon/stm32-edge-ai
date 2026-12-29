@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 FW = Path(__file__).resolve().parent
+sys.path.insert(0, str(FW))
+import msg  # noqa: E402
 OUT = FW / "out"
 KEY = FW.parent / "keys" / "dev.pem"
 IMGTOOL = str(Path(sys.executable).with_name("imgtool.exe"))
@@ -53,6 +55,13 @@ def check_layout():
     assert slot["CRASH_OFFSET"] + slot["CRASH_SIZE"] == 0x200000 and slot["CRASH_OFFSET"] % SECTOR == 0  # 플래시의 끝까지
     assert number("app/User/crash.c", r"RAM_COPY\s+\((0x\w+)\)") == number("app/STM32H563xx_FLASH.ld", r"ASSERT\(_ebss <= (0x\w+)")
     return slot, app
+
+
+def check_msg():
+    """메시지의 번호가 보드(msg.h)와 PC(msg.py)에서 같은지 본다."""
+    h = {n: int(v, 0) for n, v in re.findall(r"^\s+((?:MSG|ST)_\w+)\s*= (\w+),", (FW / "app/User/msg.h").read_text(encoding="utf-8"), re.M)}
+    assert h == {f"MSG_{m.name}": m for m in msg.Msg} | {f"ST_{m.name}": m for m in msg.St}, "msg.h 와 msg.py 의 번호가 다르다"
+    assert not {m & 0x7F for m in msg.Msg} & set(b"CDEIPUX"), "0.8.1 까지의 앱이 명령으로 읽는 번호다"
 
 
 def check_vectors(name, data, base):
@@ -106,7 +115,7 @@ def build(folder, elf, binary):
 
 
 def test_update(slot, app):
-    """명령 D 의 규칙(test/test_infer.c)을 보고, 앱의 받는 코드와 크래시 덤프 저장, MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
+    """그림을 받고 결과를 보내는 규칙(test/test_infer.c)을 보고, 앱의 받는 코드와 크래시 덤프 저장, MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
     t = OUT / "test"
     t.mkdir(exist_ok=True)
     run("gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DINT8", f"-I{FW}", "-o", t / "test_infer.exe", FW / "test/test_infer.c", FW / "app/User/infer.c")
@@ -144,6 +153,7 @@ def main():
         sys.exit(f"사용법: build.py [버전, 예 0.1.0] [{', '.join(TYPES)} 중 하나]")
     app = FW / "app/build" / nn_type / "app.bin"
     slot, app_addr = check_layout()
+    check_msg()
     (OUT / "elf").mkdir(parents=True, exist_ok=True)
     if not KEY.exists():
         sys.exit(f"서명 키가 없습니다: {KEY}\nREADME 의 '서명 키 만들기' 를 먼저 하세요.")

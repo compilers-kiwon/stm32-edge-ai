@@ -1,4 +1,3 @@
-#include <stdio.h>
 #include <string.h>
 #include "bootutil/bootutil_public.h"
 #include "bootutil/image.h"
@@ -10,6 +9,7 @@
 #define IMAGE_MAX    (SLOT0_SIZE - FLASH_SECTOR_BYTES) /* 마지막 섹터는 교체 상태 자리 */
 
 static uint8_t buf[1024];
+static uint32_t left; /* 지금 메시지의 값에서 아직 읽지 않은 바이트 수 */
 
 uint32_t crc32(uint32_t crc, const uint8_t *p, uint32_t len) /* zlib.crc32 와 같은 식 */
 {
@@ -27,71 +27,103 @@ static bool will_revert(void)
     return boot_swap_type() == BOOT_SWAP_TYPE_REVERT;
 }
 
-/* 성공하면 NULL, 아니면 답할 오류. 끝까지 성공해야만 교체를 요청한다. */
-static const char *receive(void)
+uint8_t msg_read(void *dst, uint32_t len)
+{
+    if (len > left) return ST_LENGTH;
+    left -= len;
+    if (io_read(dst, len)) return ST_OK;
+    left = 0; /* 나머지도 오지 않는다 */
+    return ST_TIMEOUT;
+}
+
+/* 종류 다음에 오는 길이를 읽는다 */
+static bool read_length(void)
+{
+    uint16_t len;
+    if (!io_read(&len, sizeof len)) return false;
+    left = len;
+    return true;
+}
+
+/* 지금 메시지에서 읽지 않은 값을 버린다 */
+static void skip(void)
+{
+    while (left) msg_read(buf, left < sizeof buf ? left : sizeof buf);
+}
+
+/* 새 앱을 받는다. 끝까지 성공해야만 교체를 요청한다. 돌려주는 상태는 *type 의 답이다: 지우기까지는 UPDATE, 그 뒤는 DATA */
+static uint8_t receive(uint8_t *type)
 {
     const struct flash_area *fa;
-    uint32_t head[2], n, crc = 0; /* 크기, CRC32. 둘 다 리틀엔디언 */
+    uint32_t head[2], n, crc = 0; /* 크기, CRC32 */
+    uint8_t t, st = msg_read(head, sizeof head);
 
-    if (!io_read(head, sizeof head)) return "ERR timeout";
+    if (st) return st;
+    skip();
     uint32_t size = head[0];
-    if (size == 0 || size > IMAGE_MAX) return "ERR size";
-    if (will_revert()) return "ERR not confirmed"; /* 슬롯 1 에 되돌아갈 앱이 있다 */
-    if (flash_area_open(FLASH_AREA_SLOT1, &fa)) return "ERR flash";
+    if (size == 0 || size > IMAGE_MAX) return ST_SIZE;
+    if (will_revert()) return ST_NOT_CONFIRMED; /* 슬롯 1 에 되돌아갈 앱이 있다 */
+    if (flash_area_open(FLASH_AREA_SLOT1, &fa)) return ST_OPEN;
 
     for (uint32_t off = 0; off < fa->fa_size; off += FLASH_SECTOR_BYTES) {
-        if (flash_area_erase(fa, off, FLASH_SECTOR_BYTES)) return "ERR erase";
+        if (flash_area_erase(fa, off, FLASH_SECTOR_BYTES)) return ST_ERASE;
         io_poll();
         io_feed();
     }
-    io_reply("OK ready");
+    io_status(*type, ST_OK);
+    *type = MSG_DATA;
 
     for (uint32_t off = 0; off < size; off += n) {
-        n = size - off < sizeof buf ? size - off : sizeof buf;
         io_feed();
+        if (!io_read(&t, 1) || !read_length()) return ST_TIMEOUT;
+        n = left;
+        if (t != MSG_DATA || n == 0 || n > sizeof buf || n > size - off || (n % 16 && n != size - off)) return ST_LENGTH;
         memset(buf, 0xFF, sizeof buf); /* 끝을 16바이트에 맞출 때 남는 자리 */
-        if (!io_read(buf, n)) return "ERR timeout";
-        if (flash_area_write(fa, IMAGE_OFFSET + off, buf, (n + 15) & ~15u)) {
-            while (io_read(buf, 1)) { } /* 남은 이미지를 명령으로 읽지 않게 버린다 */
-            return "ERR write";
-        }
+        if ((st = msg_read(buf, n))) return st;
+        if (flash_area_write(fa, IMAGE_OFFSET + off, buf, (n + 15) & ~15u)) return ST_WRITE;
     }
     for (uint32_t off = 0; off < size; off += n) {
         n = size - off < sizeof buf ? size - off : sizeof buf;
-        if (flash_area_read(fa, IMAGE_OFFSET + off, buf, n)) return "ERR read";
+        if (flash_area_read(fa, IMAGE_OFFSET + off, buf, n)) return ST_READ;
         crc = crc32(crc, buf, n);
     }
-    if (crc != head[1]) return "ERR crc";
-    return boot_set_pending(0) ? "ERR pending" : NULL; /* 0: 한 번만 시험 */
+    if (crc != head[1]) return ST_CRC;
+    return boot_set_pending(0) ? ST_PENDING : ST_OK; /* 0: 한 번만 시험 */
+}
+
+static void send_info(void)
+{
+    const struct flash_area *fa;
+    struct image_header h;
+    if (flash_area_open(FLASH_AREA_SLOT0, &fa) || flash_area_read(fa, 0, &h, sizeof h)) {
+        io_status(MSG_INFO, ST_OPEN);
+        return;
+    }
+    const msg_info_t m = { ST_OK, h.ih_ver.iv_major, h.ih_ver.iv_minor, h.ih_ver.iv_revision,
+                           (uint8_t)((will_revert() ? 0 : 1) | (tasks_ok() ? 0 : 2)), app_out_size() };
+    io_send(MSG_INFO | MSG_REPLY, &m, sizeof m);
 }
 
 void update_poll(void)
 {
-    char cmd, line[48];
+    uint8_t type, st;
     /* 확정 전에는 일부러 초기화하지 않는다. 60초 안에 확정되지 않으면 리셋되고 이전 앱으로 돌아간다.
      * 확정한 뒤에도 멈춘 태스크가 있으면 초기화하지 않는다. */
     if (tasks_ok() && !will_revert()) io_feed();
-    if (!io_command(&cmd)) return;
+    if (!io_command(&type) || !read_length()) return;
 
-    if (cmd == 'I') {
-        const struct flash_area *fa;
-        struct image_header h;
-        if (flash_area_open(FLASH_AREA_SLOT0, &fa) || flash_area_read(fa, 0, &h, sizeof h)) {
-            io_reply("ERR flash");
-            return;
-        }
-        snprintf(line, sizeof line, "OK %u.%u.%u %s%s", h.ih_ver.iv_major, h.ih_ver.iv_minor,
-                 h.ih_ver.iv_revision, will_revert() ? "unconfirmed" : "confirmed",
-                 tasks_ok() ? "" : " stalled");
-        io_reply(line);
-    } else if (cmd == 'C') {
-        if (!tasks_ok()) io_reply("ERR stalled");
-        else io_reply(boot_set_confirmed() || will_revert() ? "ERR confirm" : "OK");
-    } else if (cmd == 'U') { /* 멈춤이어도 받는다. 거부하면 확정한 앱이 멈췄을 때 USB 로 고칠 길이 없다 */
-        const char *err = receive();
-        io_reply(err ? err : "OK");
-        if (!err) io_reset();
-    } else if (!crash_command(cmd)) {
-        app_command(cmd);
+    if (type == MSG_INFO) {
+        send_info();
+    } else if (type == MSG_CONFIRM) {
+        io_status(type, !tasks_ok() ? ST_STALLED : boot_set_confirmed() || will_revert() ? ST_CONFIRM : ST_OK);
+    } else if (type == MSG_UPDATE) { /* 멈춤이어도 받는다. 거부하면 확정한 앱이 멈췄을 때 USB 로 고칠 길이 없다 */
+        st = receive(&type);
+        io_status(type, st);
+        if (!st) io_reset();
+    } else if (type == MSG_DATA) {
+        /* 실패한 업데이트의 남은 조각. 실패는 이미 답했다 */
+    } else if (!crash_command(type) && !app_command(type)) {
+        io_status(type, ST_UNKNOWN);
     }
+    skip();
 }

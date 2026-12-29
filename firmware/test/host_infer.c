@@ -5,17 +5,24 @@
 
 static const uint8_t *in;
 static uint32_t in_left;
-static char replies[256];
+static uint8_t replies[256]; /* 보드가 보낸 메시지들 */
+static uint32_t replies_len;
 
-bool io_read(void *dst, uint32_t len)
+uint8_t msg_read(void *dst, uint32_t len)
 {
-    if (len > in_left) return false;
+    if (len > in_left) return ST_LENGTH;
     memcpy(dst, in, len);
     in += len;
     in_left -= len;
-    return true;
+    return ST_OK;
 }
-void io_reply(const char *line) { strcat(strcat(replies, line), "|"); }
+void io_send(uint8_t type, const void *value, uint32_t len)
+{
+    const uint8_t head[] = { type, (uint8_t)len, (uint8_t)(len >> 8) };
+    memcpy(replies + replies_len, head, sizeof head);
+    memcpy(replies + replies_len + sizeof head, value, len);
+    replies_len += sizeof head + len;
+}
 uint32_t io_cycles(void) { static uint32_t t; return t += 1000; }
 
 /* 큐 대신 하나만 담는 자리. 요청을 넣으면 바로 추론한다 */
@@ -31,12 +38,14 @@ bool infer_take(infer_res_t *res)
     return true;
 }
 
-const char *host_infer(const uint8_t *px, uint32_t len)
+/* 그림을 보내고 받은 메시지들의 길이를 돌려준다 */
+uint32_t host_infer(const uint8_t *px, uint32_t len, const uint8_t **out)
 {
-    replies[0] = 0;
+    replies_len = 0;
+    *out = replies;
     in = px;
     in_left = len;
-    app_command('D');
+    app_command(MSG_IMAGE);
     app_results();
-    return replies;
+    return replies_len;
 }

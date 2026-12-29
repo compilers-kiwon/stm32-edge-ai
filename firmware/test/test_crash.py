@@ -9,6 +9,7 @@ from pathlib import Path
 sys.modules.update({"serial": types.SimpleNamespace(), "serial.tools": types.SimpleNamespace(list_ports=None)})
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build, crash  # noqa: E402
+from msg import Msg, REPLY, St, pack  # noqa: E402
 
 elf = max((build.OUT / "elf").glob("*.elf"), key=lambda p: p.stat().st_mtime)
 symbols = {n: int(a, 16) for a, n in re.findall(r"^(\w+) \w (\w+)$", build.run("arm-none-eabi-nm", elf), re.M)}
@@ -24,15 +25,14 @@ def dump(pc, cfsr, bfar=0, build_id=elf.stem.split("_")[-1], ram=bytes(range(256
 
 
 class Board:
-    """X 와 E 만 아는 보드"""
+    """CRASH_READ 만 아는 보드"""
     def __init__(self, data): self.data = data
-    def write(self, msg):
-        cmd, arg = struct.unpack("<cI", msg)
-        if self.data is None: self.line = "ERR none"
-        elif cmd == b"X": self.line = "OK " + self.data[arg:arg + 96].hex()
-        elif arg == struct.unpack_from("<I", self.data, 8)[0]: self.line, self.data = "OK", None
-        else: self.line = "ERR crc"
-    def readline(self): return self.line.encode() + b"\r\n"
+    def write(self, sent):
+        kind, size, arg = struct.unpack("<BHI", sent)
+        assert (kind, size) == (Msg.CRASH_READ, 4)
+        value = bytes([St.NO_DUMP]) if self.data is None else bytes([St.OK]) + self.data[arg:arg + 240]
+        self.out = io.BytesIO(pack(kind | REPLY, value))
+    def read(self, n): return self.out.read(n)
 
 
 def text(data):

@@ -4,6 +4,8 @@
 실행: .venv\\Scripts\\python -I train\\check.py   (먼저 train.py 를 돌려야 한다. gcc 필요)
 """
 import ctypes
+import io
+import struct
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +16,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "train" / "out"
 FW = ROOT / "firmware"
+sys.path.insert(0, str(FW))
+import msg  # noqa: E402
+from msg import Msg, St  # noqa: E402
+
 TYPES = {"FLOAT32": np.float32, "INT8": np.int8, "INT16": np.int16}
 
 
@@ -30,19 +36,28 @@ def check(name, ref):
     r = gcc(dll, name)
     if r.returncode:
         return False, f"{name}: 빌드 실패\n{r.stderr}"
-    run = ctypes.CDLL(str(dll)).host_infer
-    run.argtypes, run.restype = [ctypes.c_void_p, ctypes.c_uint32], ctypes.c_char_p
+    lib, out = ctypes.CDLL(str(dll)), ctypes.c_void_p()
+    lib.host_infer.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    size = np.dtype(TYPES[name]).itemsize
+
+    def run(px, length):
+        n = lib.host_infer(px.ctypes.data, length, ctypes.byref(out))
+        return io.BytesIO(ctypes.string_at(out, n))
+
     x = np.ascontiguousarray(ref["x"])
-    ready = f"OK ready {name}|"
-    if run(x[0].ctypes.data, 783).decode() != ready + "ERR timeout|":
-        return False, f"{name}: 모자란 그림을 거부하지 않음"
+    if run(x[0], 783).read() != msg.pack(Msg.IMAGE | msg.REPLY, bytes([St.LENGTH])) or lib.app_out_size() != size:
+        return False, f"{name}: 모자란 그림을 거부하지 않거나 자료형을 틀리게 알림"
     digit, got = np.zeros(len(x), int), np.zeros((len(x), 10), TYPES[name])
     for i in range(len(x)):
-        answer = run(x[i].ctypes.data, 784).decode()
-        ok, digit[i], cycles, raw = answer.removeprefix(ready).rstrip("|").split(" ")
-        if not answer.startswith(ready) or ok != "OK" or cycles != "1000":
-            return False, f"{name}: 답의 형식이 다름: {answer}"
-        got[i] = np.frombuffer(bytes.fromhex(raw), TYPES[name])
+        answer = run(x[i], 784)
+        status, _ = msg.reply(answer, Msg.IMAGE)
+        kind, value = msg.receive(answer)
+        if status != St.OK or kind != Msg.RESULT or len(value) != 5 + 10 * size or answer.read():
+            return False, f"{name}: 답의 형식이 다름: {answer.getvalue().hex()}"
+        digit[i], cycles = struct.unpack_from("<BI", value)
+        if cycles != 1000:
+            return False, f"{name}: 사이클 수가 다름: {cycles}"
+        got[i] = np.frombuffer(value, TYPES[name], 10, 5)
 
     return judge(name, ref, digit, got)
 

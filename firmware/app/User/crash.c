@@ -1,6 +1,5 @@
 /* 크래시 덤프(crash.h). __arm__ 구역은 보드에서만 빌드한다. 나머지는 test_update.c 가 PC 에서 시험한다. */
 #include <stddef.h>
-#include <stdio.h>
 #include <string.h>
 #include "crash.h"
 #include "flash_map_backend/flash_map_backend.h"
@@ -50,36 +49,34 @@ void crash_store(void)
     flash_area_write(&area, 0, first, sizeof first); /* magic 을 마지막에 쓴다. 도중에 전원이 끊기면 덤프가 없는 것이 된다 */
 }
 
-bool crash_command(char cmd)
+bool crash_command(uint8_t type)
 {
-    static uint8_t buf[96]; /* 답 한 줄이 USB 송신 버퍼(256바이트) 안에 든다 */
-    static char line[4 + 2 * sizeof buf];
+    static uint8_t buf[1 + 240]; /* 상태와 덤프. 메시지 하나가 USB 송신 버퍼(256바이트) 안에 든다 */
     crash_t c;
-    uint32_t arg;
+    uint32_t arg, n = 0;
 
-    if (cmd != 'X' && cmd != 'E' && cmd != 'P') return false;
-    if (!io_read(&arg, sizeof arg)) {
-        io_reply("ERR timeout");
-    } else if (cmd == 'P') {
+    if (type != MSG_CRASH_READ && type != MSG_CRASH_ERASE && type != MSG_CRASH_TEST) return false;
+    buf[0] = msg_read(&arg, sizeof arg);
+    if (buf[0] != ST_OK) {
+        /* 그대로 답한다 */
+    } else if (type == MSG_CRASH_TEST) {
         uint32_t kind = arg - 0xDEAD0000u;
         if (kind >= 1 && kind <= 4) crash_test(kind);
-        else io_reply("ERR kind");
+        else buf[0] = ST_KIND;
     } else if (!stored(&c)) {
-        io_reply("ERR none");
-    } else if (cmd == 'E') {
-        if (arg != c.crc) io_reply("ERR crc");
-        else io_reply(flash_area_erase(&area, 0, FLASH_SECTOR_BYTES) ? "ERR erase" : "OK");
+        buf[0] = ST_NO_DUMP;
+    } else if (type == MSG_CRASH_ERASE) {
+        if (arg != c.crc) buf[0] = ST_CRC;
+        else if (flash_area_erase(&area, 0, FLASH_SECTOR_BYTES)) buf[0] = ST_ERASE;
     } else {
-        uint32_t n = arg < c.size ? c.size - arg : 0;
-        if (n > sizeof buf) n = sizeof buf;
-        if (n && flash_area_read(&area, arg, buf, n)) {
-            io_reply("ERR read");
-            return true;
+        n = arg < c.size ? c.size - arg : 0;
+        if (n > sizeof buf - 1) n = sizeof buf - 1;
+        if (n && flash_area_read(&area, arg, buf + 1, n)) {
+            buf[0] = ST_READ;
+            n = 0;
         }
-        strcpy(line, "OK ");
-        for (uint32_t i = 0; i < n; i++) sprintf(line + 3 + 2 * i, "%02x", buf[i]);
-        io_reply(line);
     }
+    io_send(type | MSG_REPLY, buf, 1 + n);
     return true;
 }
 
