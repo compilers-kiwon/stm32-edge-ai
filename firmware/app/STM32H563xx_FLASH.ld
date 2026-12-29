@@ -207,6 +207,7 @@ SECTIONS
   .bss (NOLOAD) : ALIGN(4)
   {
     /* This is used by the startup in order to initialize the .bss section */
+    *(EXCLUDE_FILE(*nn.c.obj *nn.o) .bss*) /* 추론 버퍼는 맨 뒤로: 크래시 덤프가 넘치면 뒤에서부터 잘린다 */
     *(.bss)
     *(.bss*)
     *(COMMON)
@@ -232,6 +233,8 @@ SECTIONS
     . = . + _Min_Stack_Size;
     . = ALIGN(8);
   } >RAM
+
+  ASSERT(_ebss <= 0x20050000, "RAM_COPY in User/crash.c")
 
   /* Remove information from the compiler libraries */
   /DISCARD/ :

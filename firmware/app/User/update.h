@@ -3,7 +3,7 @@
  *   I  실행 중인 버전과 확정 여부. 멈춘 태스크가 있으면 끝에 stalled 가 붙는다
  *   U  크기(4바이트)와 CRC32(4바이트)를 받고, OK ready 를 답한 뒤 이미지를 받는다
  *   C  실행 중인 앱을 확정한다. 멈춘 태스크가 있으면 거부한다
- * 나머지는 app_command 로 넘긴다. */
+ * X, E, P 는 크래시 덤프(crash.h)가, 나머지는 app_command 가 받는다. */
 #ifndef UPDATE_H
 #define UPDATE_H
 
@@ -13,6 +13,8 @@
 /* 명령 하나를 기다려(최대 1초) 처리한다. 계속 부른다.
  * 새 앱을 확정한 부팅에서는 부트로더가 켠 워치독이 계속 돌므로 60초 안에 다시 불러야 한다. */
 void update_poll(void);
+
+uint32_t crc32(uint32_t crc, const uint8_t *p, uint32_t len);
 
 /* 업데이트에 쓰지 않는 명령. 앱의 기능은 여기에 넣는다(infer.c). 모르는 명령은 무시한다. */
 void app_command(char cmd);

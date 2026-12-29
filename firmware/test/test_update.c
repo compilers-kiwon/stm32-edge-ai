@@ -12,6 +12,7 @@
 #include "bootutil/image.h"
 #include "bootutil/sign_key.h"
 #include "flash_map_backend/flash_map_backend.h"
+#include "../app/User/crash.h"
 #include "../app/User/update.h"
 
 #define CHECK(x) do { if (!(x)) { printf("%d행 실패: %s (답: %s)\n", __LINE__, #x, replies); exit(1); } } while (0)
@@ -135,6 +136,116 @@ static const char *command(const void *data, uint32_t len)
     return replies;
 }
 
+/* ---- 크래시 덤프(crash.c) ---- */
+_Alignas(4) uint8_t crash_ram[CRASH_SIZE]; /* 보드에서는 리셋해도 남는 RAM */
+static uint32_t killed;
+void crash_test(uint32_t kind) { killed = kind; }
+
+/* 폴트 처리기가 RAM 에 남긴 덤프를 흉내 낸다 */
+static void fault(uint32_t size, uint32_t seed)
+{
+    crash_t *c = (crash_t *)crash_ram;
+    for (uint32_t i = 0; i < CRASH_SIZE; i++) crash_ram[i] = (uint8_t)(i * 7 + i / 256 + seed);
+    c->size = size;
+    c->crc = crc32(0, crash_ram + 12, size - 12);
+    c->magic = CRASH_MAGIC;
+}
+
+static const char *ask(char cmd, uint32_t arg)
+{
+    uint8_t msg[5] = { (uint8_t)cmd };
+    memcpy(msg + 1, &arg, 4);
+    return command(msg, 5);
+}
+
+/* X 로 끝까지 읽은 덤프가 want 와 같은가 */
+static int reads(const uint8_t *want, uint32_t size)
+{
+    char line[256];
+    for (uint32_t off = 0; off < size; off += 96) {
+        int n = sprintf(line, "OK ");
+        for (uint32_t i = off; i < size && i < off + 96; i++) n += sprintf(line + n, "%02x", want[i]);
+        strcat(line, "|");
+        if (strcmp(ask('X', off), line)) return 0;
+    }
+    return !strcmp(ask('X', size), "OK |") && !strcmp(ask('X', 0xFFFFFFFF), "OK |");
+}
+
+static void test_crash(void)
+{
+    static uint8_t first[CRASH_SIZE];
+    crash_t *c = (crash_t *)crash_ram, *f = (crash_t *)first;
+
+    /* 전원을 막 켜면 RAM 의 값은 아무것이나 될 수 있다 */
+    memset(flash, 0xFF, sizeof flash);
+    memset(written, 0, sizeof written);
+    crash_store();
+    CHECK(ops == 0 && !strcmp(ask('X', 0), "ERR none|") && !strcmp(ask('E', 0), "ERR none|"));
+    fault(1000, 1);
+    crash_ram[999] ^= 1;
+    crash_store();
+    fault(1000, 1);
+    c->size = CRASH_SIZE + 1;
+    crash_store();
+    c->magic = CRASH_MAGIC;
+    c->size = sizeof *c - 1;
+    crash_store();
+    CHECK(ops == 0 && !strcmp(ask('X', 0), "ERR none|"));
+
+    /* 저장한다. 읽지 않은 덤프가 있으면 새 덤프로 덮어쓰지 않는다 */
+    fault(CRASH_SIZE - 3, 1);
+    memcpy(first, crash_ram, sizeof first);
+    crash_store();
+    CHECK(c->magic != CRASH_MAGIC && reads(first, f->size));
+    long before = ops;
+    fault(2000, 2);
+    crash_store();
+    CHECK(ops == before && c->magic != CRASH_MAGIC && reads(first, f->size));
+
+    /* 받은 덤프의 CRC 를 대야 지운다. 지운 뒤에는 새 덤프를 저장한다 */
+    CHECK(!strcmp(ask('E', f->crc ^ 1), "ERR crc|") && reads(first, f->size));
+    CHECK(!strcmp(ask('E', f->crc), "OK|") && !strcmp(ask('X', 0), "ERR none|"));
+    fault(sizeof *c, 3);
+    memcpy(first, crash_ram, sizeof first);
+    crash_store();
+    CHECK(reads(first, sizeof *c));
+
+    /* 덜 온 명령은 버린다. 일부러 죽이는 명령은 값이 맞아야 한다 */
+    CHECK(!strcmp(command("X", 1), "ERR timeout|"));
+    CHECK(!strcmp(ask('P', 1), "ERR kind|") && killed == 0);
+    ask('P', 0xDEAD0002);
+    CHECK(killed == 2);
+
+    /* 지우고 저장하는 도중에 전원이 끊기면 덤프가 없거나 온전하다. 그 뒤의 덤프도 저장된다 */
+    for (volatile long k = 0; k < 10; k++) { /* E 의 지우기 1번, 저장의 지우기 7번과 쓰기 2번 */
+        ask('E', f->crc);
+        fault(5000, 4);
+        memcpy(first, crash_ram, sizeof first);
+        crash_store();
+        CHECK(reads(first, 5000));
+        ops = 0;
+        cut_at = k;
+        if (!setjmp(power_off)) {
+            ask('E', f->crc);
+            fault(5000, 4);
+            crash_store();
+            CHECK(!"전원이 끊기지 않음");
+        }
+        cut_at = -1;
+        memset(crash_ram, 0xA5, sizeof crash_ram); /* 전원이 끊기면 RAM 은 사라진다 */
+        crash_store();
+        if (strcmp(ask('X', 0), "ERR none|")) {
+            CHECK(reads(first, 5000));
+            ask('E', f->crc);
+        }
+        fault(3000, 5);
+        memcpy(first, crash_ram, sizeof first);
+        crash_store();
+        CHECK(reads(first, 3000));
+    }
+    printf("크래시 덤프 PC 시험 통과\n");
+}
+
 /* ---- 시험 ---- */
 struct image { uint8_t *data; uint32_t len; } v1, v2, tampered, big;
 
@@ -236,6 +347,7 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    test_crash();
     factory();
     CHECK(boots("OK 0.1.0 confirmed|"));
 

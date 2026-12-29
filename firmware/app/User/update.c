@@ -3,6 +3,7 @@
 #include "bootutil/bootutil_public.h"
 #include "bootutil/image.h"
 #include "flash_map_backend/flash_map_backend.h"
+#include "crash.h"
 #include "update.h"
 
 #define IMAGE_OFFSET (FLASH_SECTOR_BYTES)              /* swap using offset: 새 이미지는 둘째 섹터부터 */
@@ -10,7 +11,7 @@
 
 static uint8_t buf[1024];
 
-static uint32_t crc32(uint32_t crc, const uint8_t *p, uint32_t len) /* zlib.crc32 와 같은 식 */
+uint32_t crc32(uint32_t crc, const uint8_t *p, uint32_t len) /* zlib.crc32 와 같은 식 */
 {
     for (crc = ~crc; len--; p++) {
         crc ^= *p;
@@ -90,7 +91,7 @@ void update_poll(void)
         const char *err = receive();
         io_reply(err ? err : "OK");
         if (!err) io_reset();
-    } else {
+    } else if (!crash_command(cmd)) {
         app_command(cmd);
     }
 }

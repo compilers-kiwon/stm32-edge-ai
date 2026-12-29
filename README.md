@@ -17,6 +17,7 @@ MCUboot 부트로더와, USB 로 업데이트되는 앱의 뼈대다. 새 프로
 | `0x08000000` | 64 KB | 부트로더(MCUboot, swap using offset) |
 | `0x08010000` | 960 KB | 슬롯 0: 실행하는 앱. 앞 1 KB 는 헤더이고 앱은 `0x08010400` 에서 시작한다 |
 | `0x08100000` | 968 KB | 슬롯 1: 새 앱을 받는 자리 |
+| `0x081F2000` | 56 KB | 크래시 덤프 |
 
 앱은 헤더와 서명을 합쳐 952 KB 까지 들어간다. 옵션 바이트(TrustZone, 쓰기 보호, PRODUCT_STATE)는 쓰지 않는다.
 
@@ -149,7 +150,7 @@ foreach ($f in 'train-images-idx3', 'train-labels-idx1', 't10k-images-idx3', 't1
 - 태스크의 스택과 큐는 FreeRTOS 힙 32 KB 에서 나오고, 지금 약 11 KB 가 남는다. 모자라면 켜지자마자 리셋된다.
 - `malloc` 과 실수(`%f`)를 찍는 `printf` 계열은 태스크 하나에서만 쓴다. 태스크끼리 막아 주는 잠금이 없다.
 - 인터럽트에서 FreeRTOS 함수를 부르려면 그 인터럽트의 우선순위 숫자를 5 이상으로 둔다.
-- PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `D` 는 추론이 쓴다.
+- PC 와 주고받을 명령은 `firmware\app\User\infer.c` 의 `app_command()` 에 더한다. `I`, `U`, `C` 는 업데이트가, `X`, `E`, `P` 는 크래시 덤프가, `D` 는 추론이 쓴다.
 - LED 와 버튼은 `main.h` 의 `LED1_Pin`, `BT1_Pin` 같은 이름으로 쓴다. 쓰는 법과 나머지 핀은 [PINMAP.md](PINMAP.md) 에 있다.
 - 새 파일은 `firmware\app\CMakeLists.txt` 에 적는다. CubeIDE 는 `User\` 에 넣은 파일을 알아서 빌드하고, `app` 폴더 밖의 파일은 프로젝트의 `shared` 에 링크로 더한다. 부트로더도 같은 관계지만, `firmware\boot\CMakeLists.txt` 는 CubeMX 가 만든 파일(`Core`, `Drivers`)을 폴더째로 읽으므로 그것은 적지 않아도 된다. 설정을 바꾸면 양쪽에 모두 적는다. CubeMX 가 만든 파일은 `USER CODE` 구역만 고친다.
 - 제품으로 쓸 때는 `usb.c` 의 USB 번호 `CAFE:4001` 을 자기 번호로 바꾼다. 시험용 번호다. `update.py` 의 번호도 함께 바꾼다.

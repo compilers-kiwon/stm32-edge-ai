@@ -49,6 +49,7 @@
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN PFP */
+void HardFault_Handler(void) __attribute__((naked)); /* 컴파일러가 레지스터를 바꾸기 전에 crash_entry 로 넘긴다 */
 
 /* USER CODE END PFP */
 
@@ -90,8 +91,9 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-  /* 스택이 넘치면 하드웨어 한계(PSPLIM)에 먼저 걸려 FreeRTOS 의 훅이 아니라 여기로 온다. 다른 폴트도 여기로 모인다 */
-  NVIC_SystemReset();
+  /* 스택이 넘치면 하드웨어 한계(PSPLIM)에 먼저 걸려 FreeRTOS 의 훅이 아니라 여기로 온다. 다른 폴트도 여기로 모인다.
+   * 레지스터와 RAM 을 남기고 리셋한다(User/crash.c) */
+  __asm volatile("b crash_entry");
 
   /* USER CODE END HardFault_IRQn 0 */
   while (1)

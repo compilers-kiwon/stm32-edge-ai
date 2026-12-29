@@ -40,7 +40,7 @@ def number(path, pattern):
 def check_layout():
     """주소가 적힌 네 파일이 서로 맞는지 본다."""
     slot = {n: number("boot/include/sysflash/sysflash.h", rf"#define {n}\s+\((0x\w+?)u\)") for n in
-            ("SLOT0_OFFSET", "SLOT0_SIZE", "SLOT1_OFFSET", "SLOT1_SIZE")}
+            ("SLOT0_OFFSET", "SLOT0_SIZE", "SLOT1_OFFSET", "SLOT1_SIZE", "CRASH_OFFSET", "CRASH_SIZE")}
     s0, app = slot["SLOT0_OFFSET"], FLASH + slot["SLOT0_OFFSET"] + HEADER
     ld = r"FLASH\s+\(rx\)\s*: ORIGIN = (0x\w+)", r"FLASH\s+\(rx\)\s*: ORIGIN = 0x\w+,\s*LENGTH = (\d+)K"
     assert number("boot/boot.ld", ld[0]) == FLASH and number("boot/boot.ld", ld[1]) == s0
@@ -49,6 +49,9 @@ def check_layout():
     assert number("app/CMakeLists.txt", r"VECT_TAB_OFFSET=(0x\w+)") == s0 + HEADER
     assert slot["SLOT1_SIZE"] == slot["SLOT0_SIZE"] + SECTOR  # swap using offset
     assert s0 + slot["SLOT0_SIZE"] <= slot["SLOT1_OFFSET"] == 0x100000  # 슬롯 하나가 뱅크 하나 안에
+    assert slot["SLOT1_OFFSET"] + slot["SLOT1_SIZE"] <= slot["CRASH_OFFSET"]
+    assert slot["CRASH_OFFSET"] + slot["CRASH_SIZE"] == 0x200000 and slot["CRASH_OFFSET"] % SECTOR == 0  # 플래시의 끝까지
+    assert number("app/User/crash.c", r"RAM_COPY\s+\((0x\w+)\)") == number("app/STM32H563xx_FLASH.ld", r"ASSERT\(_ebss <= (0x\w+)")
     return slot, app
 
 
@@ -103,7 +106,7 @@ def build(folder, elf, binary):
 
 
 def test_update(slot, app):
-    """명령 D 의 규칙(test/test_infer.c)을 보고, 앱의 받는 코드와 MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
+    """명령 D 의 규칙(test/test_infer.c)을 보고, 앱의 받는 코드와 크래시 덤프 저장, MCUboot 를 PC 에서 함께 돌린다(test/test_update.c)."""
     t = OUT / "test"
     t.mkdir(exist_ok=True)
     run("gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DINT8", f"-I{FW}", "-o", t / "test_infer.exe", FW / "test/test_infer.c", FW / "app/User/infer.c")
@@ -119,7 +122,7 @@ def test_update(slot, app):
     # MCUboot 원본 목록은 부트로더의 CMakeLists.txt 에서 가져온다
     names = re.findall(r"\$\{(BL|EXT)\}/(\S+\.c)", (FW / "boot/CMakeLists.txt").read_text(encoding="utf-8"))
     src = [{"BL": boot, "EXT": ext}[a] / b for a, b in names]
-    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "app/User/alive.c", FW / "boot/pubkey.c", *src,
+    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "app/User/crash.c", FW / "app/User/alive.c", FW / "boot/pubkey.c", *src,
         *(f"-I{d}" for d in (FW / "boot/include", boot / "include", boot / "src", ext / "tinycrypt/lib/include", ext / "mbedtls-asn1/include")))
     n = min(8, max(1, (os.cpu_count() or 2) // 2))
     for e in extras:

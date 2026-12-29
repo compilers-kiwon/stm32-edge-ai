@@ -22,6 +22,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "crash.h"
 
 /* USER CODE END Includes */
 
@@ -94,6 +95,7 @@ int main(void)
   MX_ICACHE_Init();
   MX_USB_PCD_Init();
   /* USER CODE BEGIN 2 */
+  crash_store();
 
   /* USER CODE END 2 */
 

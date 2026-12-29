@@ -9,6 +9,8 @@
 #define SLOT0_SIZE   (0x0F0000u)
 #define SLOT1_OFFSET (0x100000u) /* 새 앱을 받는 자리: swap using offset 이라 한 섹터 더 크다 */
 #define SLOT1_SIZE   (0x0F2000u)
+#define CRASH_OFFSET (0x1F2000u) /* 크래시 덤프: 앱만 쓴다(app/User/crash.c) */
+#define CRASH_SIZE   (0x00E000u)
 
 #define FLASH_AREA_SLOT0 (1)
 #define FLASH_AREA_SLOT1 (2)
