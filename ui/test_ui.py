@@ -16,7 +16,7 @@ from msg import Msg, REPLY, pack
 
 class Board:
     """그림의 첫 픽셀을 숫자로 답한다. life 장을 넘기면 답을 멈춘다. lines 는 요청하면 보낼 로그이고, None 이면 로그를 모르는 앱이다."""
-    def __init__(self, life, lines=()): self.life, self.lines, self.out, self.closed, self.timeout = life, lines, io.BytesIO(), False, 1
+    def __init__(self, life, lines=()): self.life, self.lines, self.out, self.closed, self.timeout, self.port = life, lines, io.BytesIO(), False, 1, "COM9"
     def read(self, n): return self.out.read(n)
     def close(self): self.closed = True
 
@@ -90,6 +90,8 @@ with tempfile.TemporaryDirectory() as tmp:
     ui.update.connect = unplugged
     code, seen = call("/scan")
     assert code == 200 and seen["sets"] == {"그림": 13} and seen["folder"] == str(folder)
+    call("/scan")
+    assert [e[2:] for e in app.lines] == [["PC", "I", f"폴더: {folder} (그림 파일 13장)"]], app.lines  # 새로 고쳐도 한 번만 적는다
     plug(99)
     app.board.step()
     assert app.board.s is None  # 화면을 연 탭이 없으면 포트를 잡지 않는다
@@ -105,8 +107,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert call("/status", {"from": 11})[1]["items"] == job["items"][11:]
     code, pixels = call("/pixels", raw=True)
     assert code == 200 and len(pixels) == 13 * 784 and pixels[784] == 1 and pixels[10 * 28 + 10] == 255
+    flow = [e[1] for e in logs("PC")]
+    for text in ("보드 연결: INT8 0.10.0 (COM9)", "보드에 남아 있던 로그 0줄 중 새 0줄을 받았습니다.", "판별 시작: 그림 파일 13장", "그림 13장을 읽었습니다",
+                 "보드로 보내기 시작", "판별 완료: 맞음 9, 틀림 1, 정답 없음 3", "걸린 시간"):
+        while flow and not flow[0].startswith(text): flow.pop(0)  # 이 순서대로 나온다
+        assert flow, (text, logs("PC"))
     assert run(kind="judge", set="그림", count=2)["total"] == 2
-    assert "판별 완료: 맞음 9, 틀림 1, 정답 없음 3" in [e[1] for e in logs("PC")]
     assert sum(e[1] == "[    9.000] I 판별 중" for e in logs("보드")) == 15  # 답 사이에 끼어든 줄이 모두 로그로 갔다
 
     # 도중에 답이 끊기면 이유를 보이고 그때까지의 결과는 남긴다
@@ -178,11 +184,13 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # 로그를 모르는 앱도 판별은 된다
     plug(99, None)
-    assert run(kind="judge", set="그림", count=2)["error"] == "" and "로그를 보내지 않습니다" in logs("PC")[-2][1], logs("PC")[-3:]
+    start = app.next
+    assert run(kind="judge", set="그림", count=2)["error"] == "" and any("로그를 보내지 않습니다" in e[1] for e in logs("PC", start)), logs("PC", start)
 
     # 숫자 9 가 없는 폴더로는 학습하지 않고, model.h 도 그대로다
-    before = ui.MODEL.read_bytes()
+    before, start = ui.MODEL.read_bytes(), app.next
     job = run(kind="train")
+    assert logs("PC", start)[0] == ["I", f"학습 시작: train.py {folder}"]
     assert "학습할 그림이 없는 숫자" in job["error"] and "9" in job["error"], job
     assert ui.MODEL.read_bytes() == before and logs("PC")[-1][0] == "E"
 

@@ -28,6 +28,7 @@ from msg import Msg, St  # noqa: E402
 PAGE = Path(__file__).with_name("index.html")
 MODEL = ROOT / "firmware" / "model.h"
 STATE = ROOT / "train" / "out" / "ui_folder.txt"  # 마지막에 고른 폴더
+NAMES = {"t10k": "MNIST 시험용", "train": "MNIST 학습용", digits.IMAGES: "그림 파일"}  # 로그에 적을 이름. 화면과 같다
 
 
 def pick(start):
@@ -63,7 +64,7 @@ class Board:
 
     def show(self, ok, text):
         if (ok, text) != (self.ok, self.text):  # 1초마다 다시 해 보므로 달라졌을 때만 적는다
-            self.note("PC", "I" if ok or text in (self.RELEASED, self.AWAY) else "W", f"보드 연결: {text}" if ok else text)
+            self.note("PC", "I" if ok or text in (self.RELEASED, self.AWAY) else "W", f"보드 연결: {text} ({self.s.port})" if ok else text)
         self.ok, self.text = ok, text
 
     def open(self):
@@ -84,7 +85,9 @@ class Board:
             time.sleep(0.1)
             quiet += 1
         self.expected = None
-        for value in old[old.index(self.last) + 1 if self.last in old else 0:]:  # 리셋되지 않았으면 이미 받은 줄부터 다시 온다
+        new = old[old.index(self.last) + 1 if self.last in old else 0:]  # 리셋되지 않았으면 이미 받은 줄부터 다시 온다
+        self.note("PC", "I", f"보드에 남아 있던 로그 {len(old)}줄 중 새 {len(new)}줄을 받았습니다.")
+        for value in new:
             self.line(value)
 
     def close(self, why):
@@ -153,7 +156,7 @@ class Board:
 
 class App:
     def __init__(self, folder):
-        self.folder = Path(folder)
+        self.folder, self.seen = Path(folder), None  # seen: 마지막에 로그로 적은 폴더와 장수
         self.lock = threading.Lock()  # 작업은 한 번에 하나만 시작한다
         self.lines, self.next, self.noting = deque(maxlen=2000), 0, threading.Lock()
         self.board = Board(self.note)
@@ -178,7 +181,11 @@ class App:
         return {}
 
     def scan(self):
-        return {"folder": str(self.folder), "sets": digits.listing(self.folder), "model": str(MODEL)}
+        sets = digits.listing(self.folder)
+        text = f"폴더: {self.folder} ({', '.join(f'{NAMES[name]} {n:,}장' for name, n in sets.items()) or '그림 없음'})"
+        if text != self.seen: self.note("PC", "I", text)  # 화면을 새로 고칠 때마다 부른다
+        self.seen = text
+        return {"folder": str(self.folder), "sets": sets, "model": str(MODEL)}
 
     def choose(self):
         if self.job["running"]:
@@ -190,7 +197,6 @@ class App:
             self.folder = Path(chosen)
             STATE.parent.mkdir(parents=True, exist_ok=True)
             STATE.write_text(str(self.folder), encoding="utf-8")
-            self.note("PC", "I", f"폴더: {self.folder}")
         return self.scan()
 
     def start(self, kind, name=None, count=None):
@@ -205,7 +211,7 @@ class App:
                 raise ValueError("이미 진행 중인 작업이 있습니다.")
             self.results, self.labels, self.names, self.pixels = [], [], [], b""
             self.job = dict(id=self.job["id"] + 1, kind=kind, running=True, done=0, total=0, log=[], error="")
-        self.note("PC", "I", "학습 시작" if kind == "train" else f"판별 시작: {min(count, sets[name]):,}장")
+        self.note("PC", "I", f"학습 시작: train.py {self.folder}" if kind == "train" else f"판별 시작: {NAMES[name]} {min(count, sets[name]):,}장")
         work = self.train if kind == "train" else lambda: self.judge(name, count)
         threading.Thread(target=self.run, args=(work,), daemon=True).start()
         return self.status()
@@ -220,6 +226,7 @@ class App:
             self.job["running"] = False
 
     def train(self):
+        start = time.monotonic()
         cmd = [sys.executable, "-I", "-X", "utf8", "-u", str(ROOT / "train" / "train.py"), str(self.folder)]
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as p:
             for line in p.stdout:
@@ -229,10 +236,12 @@ class App:
                     self.job.update(done=int(m[1]), total=int(m[2]))
         if p.returncode:
             raise ValueError(next((s for s in reversed(self.job["log"]) if s), "학습이 멈췄습니다."))
-        self.note("PC", "I", f"학습 완료: {MODEL} 를 새로 썼습니다.")
+        self.note("PC", "I", f"학습 완료: {MODEL} 를 새로 썼습니다. ({time.monotonic() - start:.0f}초)")
 
     def judge(self, name, count):
+        start = time.monotonic()
         s = digits.load(self.folder, name, count)
+        self.note("PC", "I", f"그림 {len(s.x):,}장을 읽었습니다. ({time.monotonic() - start:.1f}초)")
         if s.bad:
             self.note("PC", "W", f"읽지 못해 뺀 그림 {len(s.bad)}장: {', '.join(s.bad)}")
         if not len(s.x):
@@ -240,12 +249,17 @@ class App:
         self.labels, self.names, self.pixels = s.y.tolist(), s.names, s.x.tobytes()
         self.job["total"] = len(s.x)
         with self.board.borrow() as port:
-            for px in s.x:
-                check_board.submit(port, px.tobytes(), self.results)
+            self.note("PC", "I", "보드로 보내기 시작")
+            start, retries = time.monotonic(), 0
+            for i, px in enumerate(s.x, 1):
+                retries += check_board.submit(port, px.tobytes(), self.results)
+                if i % 100 == 0: self.note("PC", "I", f"{i:,}장 보냄, 결과 {len(self.results):,}개 받음")
             check_board.collect(port, len(s.x), self.results)
+            seconds = time.monotonic() - start
         none = self.labels.count(-1)
         right = sum(label == r[0] for label, r in zip(self.labels, self.results))
         self.note("PC", "I", f"판별 완료: 맞음 {right:,}, 틀림 {len(s.x) - none - right:,}" + (f", 정답 없음 {none:,}" if none else ""))
+        self.note("PC", "I", f"걸린 시간 {seconds:.1f}초, 한 장에 {seconds / len(s.x) * 1000:.0f} ms, 큐가 가득 차 다시 보낸 횟수 {retries:,}")
 
     def status(self, start=0):
         """작업의 상태와, start 번째부터의 결과 [이름, 정답, 보드의 답]"""
