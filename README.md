@@ -29,6 +29,7 @@ firmware\build.py     부트로더·앱 빌드, 서명, 검사, PC 시험
 firmware\update.py    USB 로 앱 보내기
 firmware\msg.py       PC 와 보드가 주고받는 메시지. 보드 쪽은 app\User\msg.h
 firmware\crash.py     USB 로 크래시 덤프 받기
+firmware\log.py       USB 로 보드의 로그 보기
 firmware\boot\        부트로더: boot.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 boot.c, flash_map.c, include\. 공개 키는 pubkey.c
 firmware\app\         앱: app.ioc 와 CubeMX 가 만든 코드. 직접 쓴 코드는 User\, FreeRTOS 는 Middlewares\
 firmware\nn.c, nn.h     추론 코드
@@ -129,6 +130,24 @@ STM32_Programmer_CLI -c port=SWD sn=<ST-Link 일련번호> -w firmware\out\boot.
 - `--test` 는 확정한 앱에서만 된다.
 - 멈추기만 한 앱, `Error_Handler`, 워치독 리셋은 덤프를 남기지 않는다.
 
+## 로그
+
+보드 코드에서 `LOGI`(정보), `LOGW`(주의), `LOGE`(오류)로 한 줄을 남기면 RAM 에 모였다가 PC 로 온다. 쓰는 법은 [log.h](firmware/app/User/log.h) 에 있다.
+
+```c
+LOGI("업데이트 시작: %u B", (unsigned)size);
+```
+
+```powershell
+.venv\Scripts\python firmware\log.py          # 남아 있는 줄부터 생기는 대로 보여 준다. Ctrl+C 로 끝낸다
+.venv\Scripts\python firmware\log.py --once   # 남아 있는 줄만 보여 준다
+```
+
+- 시작과 리셋 원인, 크래시 덤프 저장, 포트를 열고 닫음, 업데이트, 확정, 태스크 멈춤을 남긴다. 다른 원인으로 리셋해도 `핀` 이 함께 나온다.
+- 4 KB 에 줄 길이에 따라 40줄에서 100줄쯤 남는다. 가득 차면 오래된 줄부터 지우고, `log.py` 는 보내기 전에 지워진 줄 수를 알려 준다.
+- 리셋하면 사라진다. 폴트나 assert 로 죽었을 때만 크래시 덤프에 남는다.
+- 포트는 한 프로그램만 열 수 있다. 다른 도구가 도는 동안의 줄은 그 도구가 끝난 뒤에 본다.
+
 ## 모델 학습과 대조
 
 저장소에는 학습한 가중치(`firmware\model.h`)만 있고, 그림과 대조용 기준값은 없다. 펌웨어를 빌드하고 쓰는 데는 필요 없다. 대조하거나 다시 학습하려면 먼저 그림을 받는다.
@@ -157,7 +176,7 @@ PC -> 보드   01 0000                         지금 앱은?
 보드 -> PC   81 0700  00 00 09 0000 01 01    OK, 0.9.0, 확정, INT8
 ```
 
-- 답의 종류는 요청에 `0x80` 을 더한 것이고, 답의 값은 상태로 시작한다(0 이 OK). 추론 결과(`0x86`)는 답이 아니라 끝나는 대로 온다.
+- 답의 종류는 요청에 `0x80` 을 더한 것이고, 답의 값은 상태로 시작한다(0 이 OK). 추론 결과(`0x86`)와 로그(`0x8B`)는 답이 아니라 생기는 대로 온다. 로그는 요청한 연결에만 보낸다.
 - 모르는 종류는 길이만큼 건너뛴다. 새 항목은 값의 끝에 더한다.
 - 0.8.1 까지의 앱은 글자 명령을 쓴다. `update.py` 는 두 방식을 모두 알아 서로 오갈 수 있고, 나머지 도구는 옛 앱이면 알려 주고 멈춘다.
 
@@ -165,11 +184,11 @@ PC -> 보드   01 0000                         지금 앱은?
 
 | 태스크 | 우선순위 | 파일 | 하는 일 |
 |---|---|---|---|
-| `usbTask` | High | `usb.c`, `update.c`, `infer.c` | PC 의 메시지를 읽어 요청 큐에 넣고, 결과 큐의 답을 PC 로 보낸다. 업데이트도 받는다 |
+| `usbTask` | High | `usb.c`, `update.c`, `infer.c`, `log.c` | PC 의 메시지를 읽어 요청 큐에 넣고, 결과 큐의 답과 로그를 PC 로 보낸다. 업데이트도 받는다 |
 | `ledTask` | Normal | `led.c` | D4 를 0.5초마다 바꾼다 |
 | `inferTask` | Low | `infer_task.c` | 요청 큐에서 그림을 꺼내 추론하고, 결과를 결과 큐에 넣는다 |
 
-- `usbTask` 는 USB 인터럽트나 새 결과가 깨울 때까지 잔다. TinyUSB 함수는 이 태스크에서만 부른다.
+- `usbTask` 는 USB 인터럽트나 새 결과, 새 로그가 깨울 때까지 잔다. TinyUSB 함수는 이 태스크에서만 부른다.
 - 요청은 답을 기다리지 않고 16개까지 미리 보낼 수 있다. 큐가 가득 차면 `BUSY` 로 답하고, PC 는 10 ms 쉬었다 같은 그림을 다시 보낸다(`train\check_board.py`). 큐 길이는 `app.ioc` 에서 바꾸고, 늘리면 `configTOTAL_HEAP_SIZE` 도 요청 하나에 832 B 씩 늘린다. 30개를 넘기면, 답을 읽지 않는 PC 를 기다리다가 앱을 확정한 부팅에서 워치독에 걸릴 수 있다.
 - `inferTask` 나 `ledTask` 가 5초 동안 돌지 않으면 `update.py` 가 버전 뒤에 `stalled` 를 보이고, 확정을 거절하고, 워치독을 갱신하지 않는다.
 - 스택 넘침, 힙 부족, FreeRTOS 의 assert, 폴트는 크래시 덤프를 남기고 바로 리셋한다. 확정 전 앱이면 이전 앱으로 돌아간다.
@@ -183,6 +202,7 @@ PC -> 보드   01 0000                         지금 앱은?
   4. 새 파일을 `firmware\app\CMakeLists.txt` 에 적는다. CubeMX 는 `cmake\stm32cubemx\CMakeLists.txt` 를 고치지 않으므로, HAL 드라이버를 새로 쓰면 그 `.c` 도 여기에 적는다.
 - 태스크의 스택과 큐는 FreeRTOS 힙 32 KB 에서 나오고, 지금 약 11 KB 가 남는다. 모자라면 켜지자마자 리셋된다.
 - `malloc` 과 실수(`%f`)를 찍는 `printf` 계열은 태스크 하나에서만 쓴다. 태스크끼리 막아 주는 잠금이 없다.
+- 로그는 어느 태스크에서나 남길 수 있지만 그 태스크의 스택을 수백 바이트 쓴다. 스택이 1 KB 인 `ledTask` 에서 쓰려면 스택을 먼저 늘린다. 인터럽트에서는 쓰지 않는다.
 - 인터럽트에서 FreeRTOS 함수를 부르려면 그 인터럽트의 우선순위 숫자를 5 이상으로 둔다.
 - PC 와 주고받을 메시지는 `firmware\app\User\msg.h` 와 `firmware\msg.py` 에 같은 번호로 더하고(`build.py` 가 비교한다), `infer.c` 의 `app_command()` 에서 처리한다. 값은 `msg_read()` 로 읽고 `io_send()` 로 보낸다.
 - LED 와 버튼은 `main.h` 의 `LED1_Pin`, `BT1_Pin` 같은 이름으로 쓴다. 쓰는 법과 나머지 핀은 [PINMAP.md](PINMAP.md) 에 있다.

@@ -13,6 +13,7 @@
 #include "bootutil/sign_key.h"
 #include "flash_map_backend/flash_map_backend.h"
 #include "../app/User/crash.h"
+#include "../app/User/log.h"
 #include "../app/User/update.h"
 
 #define CHECK(x) do { if (!(x)) { printf("%d행 실패: %s (답: %s)\n", __LINE__, #x, replies); exit(1); } } while (0)
@@ -116,6 +117,10 @@ bool io_read(void *dst, uint32_t len)
     in_left -= n;
     return n == len;
 }
+static int listening, lines; /* 로그를 요청했는가, 받은 줄 수 */
+static msg_log_t line;       /* 마지막에 받은 줄 */
+static char text[97];
+static uint32_t room = 1 << 30, woken;
 /* 답을 글자로 바꿔 replies 에 잇는다 */
 static uint8_t replied; /* 마지막 답의 종류 */
 void io_send(uint8_t type, const void *value, uint32_t len)
@@ -126,6 +131,16 @@ void io_send(uint8_t type, const void *value, uint32_t len)
     };
     const uint8_t *p = value;
     char *s = replies + strlen(replies);
+    if (type == MSG_LOG_LINE) {
+        uint16_t seq = line.seq + 1;
+        CHECK(listening && len >= sizeof line && len < sizeof line + sizeof text && 3 + len <= room);
+        room -= 3 + len;
+        memcpy(&line, p, sizeof line);
+        CHECK(lines++ == 0 || line.seq == seq);
+        memcpy(text, p + sizeof line, len - sizeof line);
+        text[len - sizeof line] = 0;
+        return;
+    }
     CHECK(type & MSG_REPLY && len >= 1);
     replied = type & ~MSG_REPLY;
     if (p[0]) {
@@ -146,6 +161,8 @@ void io_send(uint8_t type, const void *value, uint32_t len)
         strcpy(s, replied == MSG_UPDATE ? "OK ready|" : "OK|");
     }
 }
+uint32_t io_room(void) { return room; }
+void io_wake(uint32_t event) { woken |= event; }
 void io_poll(void) { }
 void io_feed(void) { feeds++; }
 void io_reset(void) { resets++; }
@@ -164,6 +181,7 @@ static const char *receive(const void *data, uint32_t len)
     in = data;
     in_left = len;
     update_poll();
+    log_send(); /* usb_task 와 같이 메시지 사이에서 부른다 */
     return replies;
 }
 
@@ -187,6 +205,66 @@ static const char *request(uint8_t type, const void *value, uint32_t len)
 }
 static const char *info(void) { return request(MSG_INFO, NULL, 0); }
 static const char *confirm(void) { return request(MSG_CONFIRM, NULL, 0); }
+
+/* ---- 로그(log.c) ---- */
+/* 새 연결에서 로그를 요청해 남아 있는 줄을 모두 받는다. 마지막 줄의 글을 돌려준다 */
+static const char *last_log(void)
+{
+    lines = 0;
+    listening = 1;
+    CHECK(!strcmp(request(MSG_LOG, NULL, 0), "OK|"));
+    log_stop();
+    listening = 0;
+    return text;
+}
+
+static void test_log(void)
+{
+    /* 요청하기 전의 줄부터 순서대로 보내고, 그 뒤로는 생기는 대로 보낸다 */
+    LOGI("먼저");
+    receive("", 0);
+    CHECK(woken == 0 && !strcmp(last_log(), "먼저") && line.level == 'I');
+    listening = 1;
+    lines = 0;
+    request(MSG_LOG, NULL, 0);
+    int n = lines;
+    now = 1234;
+    LOGW("하나 %d", 1);
+    CHECK(woken == EVT_LOG);
+    receive("", 0);
+    CHECK(lines == n + 1 && line.level == 'W' && line.ms == 1234 && !strcmp(text, "하나 1"));
+
+    /* 긴 글은 96바이트에서 자른다 */
+    LOGI("%0200d", 0);
+    receive("", 0);
+    CHECK(lines == n + 2 && strlen(text) == 96);
+
+    /* 보낼 자리가 모자라면 기다리지 않고 남겨 둔다 */
+    room = 105;
+    LOGE("둘");
+    receive("", 0);
+    CHECK(lines == n + 2);
+    room = 1 << 30;
+    receive("", 0);
+    CHECK(lines == n + 3 && !strcmp(text, "둘"));
+
+    /* PC 가 읽지 않는 동안 넘치면 오래된 줄부터 통째로 지운다. 남은 줄은 온전하고 이어져 있다 */
+    for (int i = 0; i < 5000; i++) LOGI("%0*d", i % 97, i);
+    lines = 0;
+    receive("", 0);
+    uint32_t sent = (1 << 30) - 3 - sizeof line - strlen("둘") - room;
+    CHECK(sent <= 4096 && sent > 4096 - 106 && atoi(text) == 4999 && strlen(text) == 4999 % 97);
+
+    /* PC 가 포트를 닫으면 보내지 않는다 */
+    log_stop();
+    listening = 0;
+    woken = 0;
+    LOGI("셋");
+    receive("", 0);
+    CHECK(woken == 0 && !strcmp(last_log(), "셋") && lines > 30);
+    now = 0;
+    printf("로그 PC 시험 통과\n");
+}
 
 /* ---- 크래시 덤프(crash.c) ---- */
 _Alignas(4) uint8_t crash_ram[CRASH_SIZE]; /* 보드에서는 리셋해도 남는 RAM */
@@ -248,6 +326,7 @@ static void test_crash(void)
     fault(2000, 2);
     crash_store();
     CHECK(ops == before && c->magic != CRASH_MAGIC && reads(first, f->size));
+    CHECK(strstr(last_log(), "버렸다") && line.level == 'W');
 
     /* 받은 덤프의 CRC 를 대야 지운다. 지운 뒤에는 새 덤프를 저장한다 */
     CHECK(!strcmp(ask(MSG_CRASH_ERASE, f->crc ^ 1), "ERR crc|") && reads(first, f->size));
@@ -255,7 +334,7 @@ static void test_crash(void)
     fault(sizeof *c, 3);
     memcpy(first, crash_ram, sizeof first);
     crash_store();
-    CHECK(reads(first, sizeof *c));
+    CHECK(reads(first, sizeof *c) && strstr(last_log(), "저장했다"));
 
     /* 덜 온 메시지와 짧은 값은 버린다. 일부러 죽이는 메시지는 값이 맞아야 한다 */
     CHECK(!strcmp(receive((uint8_t[]){ MSG_CRASH_READ, 4, 0, 1, 2 }, 5), "ERR timeout|"));
@@ -409,6 +488,7 @@ int main(int argc, char **argv)
     test_crash();
     factory();
     CHECK(boots("OK 0.1.0 confirmed|"));
+    test_log();
 
     /* 업데이트에 쓰지 않는 메시지만 앱으로 넘긴다 */
     CHECK(passed == 0);
@@ -447,10 +527,14 @@ int main(int argc, char **argv)
     task_alive(ALIVE_INFER); /* LED 는 부른 적이 없다 */
     CHECK(!strcmp(info(), "OK 0.2.0 unconfirmed stalled|"));
     long before = ops;
+    CHECK(strstr(last_log(), "태스크 1 멈춤")); /* 멈춤은 한 번만 적는다 */
     CHECK(!strcmp(confirm(), "ERR stalled|") && ops == before); /* 플래시에 쓰지 않는다 */
+    CHECK(!strcmp(last_log(), "확정 실패: ST_6"));
     task_alive(ALIVE_LED);
     CHECK(!strcmp(info(), "OK 0.2.0 unconfirmed|"));
+    CHECK(!strcmp(last_log(), "태스크 1 다시 움직임"));
     CHECK(!strcmp(confirm(), "OK|"));
+    CHECK(!strcmp(last_log(), "확정했다"));
     receive("", 0);
     CHECK(feeds > 0); /* 확정하면 초기화를 시작한다 */
     CHECK(boots("OK 0.2.0 confirmed|"));
@@ -478,6 +562,7 @@ int main(int argc, char **argv)
     resets = 0;
     CHECK(!strcmp(upload(v1, v1.len / 2, 0), "OK ready|ERR timeout|") && replied == MSG_DATA && boots("OK 0.2.0 confirmed|"));
     CHECK(!strcmp(upload(v1, v1.len, 1), "OK ready|ERR crc|") && boots("OK 0.2.0 confirmed|"));
+    CHECK(!strcmp(last_log(), "업데이트 실패: ST_9") && line.level == 'E');
     uint32_t len = big.len;
     big.len = SLOT0_SIZE - FLASH_SECTOR_BYTES + 1;
     CHECK(!strcmp(upload(big, big.len, 0), "ERR size|") && drains());

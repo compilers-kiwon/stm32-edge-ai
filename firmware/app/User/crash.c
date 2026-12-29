@@ -3,6 +3,7 @@
 #include <string.h>
 #include "crash.h"
 #include "flash_map_backend/flash_map_backend.h"
+#include "log.h"
 #include "update.h"
 
 /* 리셋해도 남는 RAM. 부트로더의 변수(맨 앞)와 스택(맨 뒤)을 피한 자리이고, 폴트 처리기의 스택이 바로 뒤에 온다.
@@ -43,10 +44,16 @@ void crash_store(void)
     if (!valid(c)) return;
     memcpy(first, c, sizeof first);
     c->magic = 0; /* 저장하다가 죽어도 같은 덤프를 다시 저장하지 않는다 */
-    if (crc(c) != c->crc || stored(&old)) return;
-    if (flash_area_erase(&area, 0, CRASH_SIZE)) return;
-    if (flash_area_write(&area, sizeof first, (const uint8_t *)c + sizeof first, ((c->size + 15) & ~15u) - sizeof first)) return;
-    flash_area_write(&area, 0, first, sizeof first); /* magic 을 마지막에 쓴다. 도중에 전원이 끊기면 덤프가 없는 것이 된다 */
+    if (crc(c) != c->crc) return;
+    if (stored(&old)) {
+        LOGW("앞 부팅이 죽었다. 읽지 않은 덤프가 있어 이번 덤프는 버렸다");
+        return;
+    }
+    /* magic 이 든 앞 16바이트를 마지막에 쓴다. 도중에 전원이 끊기면 덤프가 없는 것이 된다 */
+    if (flash_area_erase(&area, 0, CRASH_SIZE) ||
+        flash_area_write(&area, sizeof first, (const uint8_t *)c + sizeof first, ((c->size + 15) & ~15u) - sizeof first) ||
+        flash_area_write(&area, 0, first, sizeof first)) LOGE("앞 부팅이 죽었다. 덤프를 저장하지 못했다");
+    else LOGW("앞 부팅이 죽었다. 덤프를 저장했다(crash.py 로 읽는다)");
 }
 
 bool crash_command(uint8_t type)

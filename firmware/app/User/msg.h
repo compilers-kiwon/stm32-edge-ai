@@ -20,6 +20,8 @@ enum {
     MSG_CRASH_READ  = 0x07, /* 읽을 자리(4) -> 상태, 덤프(240바이트까지). 끝이면 비어 있다 */
     MSG_CRASH_ERASE = 0x08, /* 받은 덤프의 CRC(4) -> 상태. 맞으면 지운다 */
     MSG_CRASH_TEST  = 0x09, /* 0xDEAD0000 + 종류(4). 일부러 죽는다(crash_test) -> 상태. 죽지 않았을 때만 답한다 */
+    MSG_LOG         = 0x0A, /* 없음 -> 상태. 포트를 닫을 때까지 MSG_LOG_LINE 을 보낸다. 남아 있는 가장 오래된 줄부터 */
+    MSG_LOG_LINE    = 0x8B, /* 보드가 보낸다: msg_log_t 와 글(UTF-8, 96바이트까지). 답이 아니라서 상태가 없다. 0x0B 는 요청으로 쓰지 않는다 */
 };
 
 enum {
@@ -55,5 +57,11 @@ typedef struct __attribute__((packed)) {
     uint32_t cycles;
     uint8_t out[40]; /* 출력 10개. 자료형의 크기만큼만 보낸다. 가장 큰 FLOAT32 에 맞춘 크기 */
 } msg_result_t;
+
+typedef struct __attribute__((packed)) {
+    uint16_t seq;  /* 줄마다 1씩 는다. 건너뛰었으면 그만큼 지워진 것이다 */
+    uint32_t ms;   /* 켜진 뒤 지난 시간 */
+    uint8_t level; /* 'I' 정보, 'W' 주의, 'E' 오류 */
+} msg_log_t;
 
 #endif

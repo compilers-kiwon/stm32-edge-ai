@@ -4,6 +4,7 @@
 #include "stm32h5xx_hal.h"
 #include "tusb.h"
 #include "infer.h"
+#include "log.h"
 #include "update.h"
 
 #define TIMEOUT_MS (2000)
@@ -11,6 +12,7 @@
 
 extern osThreadId_t usbTaskHandle; /* app_freertos.c. CubeMX 가 만든다 */
 
+static bool opened; /* PC 가 포트를 열고 있다 */
 static bool gone; /* 지금 명령을 보낸 프로그램이 포트를 닫았다. 남은 그림을 기다리지 않고 답도 보내지 않는다 */
 
 void usb_task(void *arg)
@@ -22,6 +24,7 @@ void usb_task(void *arg)
     tusb_init(0, &init);
     for (;;) {
         app_results();
+        log_send();
         update_poll();
     }
 }
@@ -45,7 +48,9 @@ static void wait(uint32_t events, uint32_t ms)
 static void closed(void)
 {
     gone = true;
+    opened = false;
     app_disconnect();
+    log_stop();
     tud_cdc_read_flush();
     tud_cdc_write_clear();
 }
@@ -54,6 +59,8 @@ void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
 {
     (void)itf;
     (void)rts;
+    if (dtr != opened) LOGI(dtr ? "PC 가 포트를 열었다" : "PC 가 포트를 닫았다"); /* rts 만 바뀌어도 불린다 */
+    opened = dtr;
     if (!dtr) closed();
 }
 
@@ -70,7 +77,7 @@ uint32_t io_cycles(void) { return DWT->CYCCNT; }
 bool io_command(uint8_t *type)
 {
     if (!tud_cdc_read(type, 1)) { /* 앞 명령을 처리하는 동안 이미 와 있으면 기다리지 않는다 */
-        wait(EVT_USB | EVT_RESULT, COMMAND_MS);
+        wait(EVT_USB | EVT_RESULT | EVT_LOG, COMMAND_MS);
         if (!tud_cdc_read(type, 1)) return false;
     }
     gone = false;
@@ -117,6 +124,8 @@ void io_send(uint8_t type, const void *value, uint32_t len)
     tud_cdc_write_flush();
     io_poll();
 }
+
+uint32_t io_room(void) { return tud_cdc_write_available(); }
 
 void io_reset(void)
 {

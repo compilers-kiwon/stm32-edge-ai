@@ -131,7 +131,7 @@ def test_update(slot, app):
     # MCUboot 원본 목록은 부트로더의 CMakeLists.txt 에서 가져온다
     names = re.findall(r"\$\{(BL|EXT)\}/(\S+\.c)", (FW / "boot/CMakeLists.txt").read_text(encoding="utf-8"))
     src = [{"BL": boot, "EXT": ext}[a] / b for a, b in names]
-    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "app/User/crash.c", FW / "app/User/alive.c", FW / "boot/pubkey.c", *src,
+    run("gcc", "-O2", "-w", "-o", t / "test_update.exe", FW / "test/test_update.c", FW / "app/User/update.c", FW / "app/User/crash.c", FW / "app/User/alive.c", FW / "app/User/log.c", FW / "boot/pubkey.c", *src,
         *(f"-I{d}" for d in (FW / "boot/include", boot / "include", boot / "src", ext / "tinycrypt/lib/include", ext / "mbedtls-asn1/include")))
     n = min(8, max(1, (os.cpu_count() or 2) // 2))
     for e in extras:

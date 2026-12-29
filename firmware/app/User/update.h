@@ -1,5 +1,5 @@
 /* USB 로 새 앱을 받아 슬롯 1 에 넣고 MCUboot 에 교체를 맡긴다.
- * 메시지의 종류와 값은 msg.h 에 있다. INFO, UPDATE, DATA, CONFIRM 은 여기서, CRASH_* 는 crash.c 가,
+ * 메시지의 종류와 값은 msg.h 에 있다. INFO, UPDATE, DATA, CONFIRM 은 여기서, CRASH_* 는 crash.c 가, LOG 는 log.c 가,
  * 나머지는 app_command 가 받는다. */
 #ifndef UPDATE_H
 #define UPDATE_H
@@ -31,10 +31,12 @@ bool tasks_ok(void);
 /* 아래는 usb.c 가 구현한다. PC 시험에서는 test_update.c 가 대신한다. */
 #define EVT_USB    (1u << 0) /* 입력 이벤트: USB 인터럽트가 보낸다 */
 #define EVT_RESULT (1u << 1) /* 결과 이벤트: 숫자 인식 태스크가 보낸다 */
+#define EVT_LOG    (1u << 2) /* 로그 이벤트: log_put 이 보낸다 */
 void io_wake(uint32_t event); /* USB 태스크를 깨운다. 인터럽트에서 불러도 된다 */
-bool io_command(uint8_t *type); /* 메시지의 첫 바이트. 추론 결과가 생기거나 1초가 지나면 false */
+bool io_command(uint8_t *type); /* 메시지의 첫 바이트. 추론 결과나 로그가 생기거나 1초가 지나면 false */
 bool io_read(void *dst, uint32_t len); /* 정확히 len 바이트. 2초 동안 아무것도 안 오거나 PC 가 포트를 닫으면 false */
 void io_send(uint8_t type, const void *value, uint32_t len); /* 메시지 하나를 보낸다 */
+uint32_t io_room(void); /* 기다리지 않고 보낼 수 있는 바이트 수 */
 static inline void io_status(uint8_t type, uint8_t status) { io_send(type | MSG_REPLY, &status, 1); } /* 상태만 있는 답 */
 void io_poll(void);
 void io_feed(void); /* 워치독 초기화 */

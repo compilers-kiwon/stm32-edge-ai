@@ -59,6 +59,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/infer_task.c
     User/alive.c
     User/crash.c
+    User/log.c
     User/led.c
     ../nn.c
     ../boot/flash_map.c
